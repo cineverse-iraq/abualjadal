@@ -176,6 +176,10 @@ dialog{width:min(680px,calc(100% - 24px));max-height:min(90vh,900px);border:1px 
 .map-north,.gps-pill{position:absolute;top:61px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:5px 8px;box-shadow:var(--shadow);font-size:11px}
 .map-north{left:12px;text-align:center;color:var(--green);min-width:36px;pointer-events:none}.map-north span,.map-north small{display:block}.map-north span{font-size:19px;line-height:1}
 .gps-pill{top:auto;bottom:49px;right:12px;min-height:29px}.gps-pill .gps-dot{width:7px;height:7px}
+
+.house-summary{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:7px;padding:10px 14px;border-inline-start:3px solid var(--green);border-radius:8px;background:var(--wash);margin-block:7px}.house-summary span,#save-status{font-size:12px;color:var(--sub)}.gps-detail a{text-decoration:underline;color:var(--green)}#ai-state:empty{display:none}#design-form .fields{margin-bottom:5px}
+
+#house-file{position:absolute;width:1px;height:1px;min-width:0;min-height:0;padding:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.model-toolbar label[for="house-file"]:has(+input:focus-visible){outline:2px solid currentColor}
 </style>
 </head>
 <body>
@@ -201,7 +205,7 @@ dialog{width:min(680px,calc(100% - 24px));max-height:min(90vh,900px);border:1px 
 <section class="wrap shortcuts" aria-label="أدوات الدليل">
  <button data-act="nav"><span class="tile-icon" data-icon="navigate"></span><span><strong>ودّيني لقطعتي</strong><small>الموقع والملاحة</small></span><i class="chev" data-icon="left"></i></button>
  <button data-act="model-project"><span class="tile-icon" data-icon="cube"></span><span><strong>جولة ثلاثية الأبعاد</strong><small>تصوّر الحي المستقبلي</small></span><i class="chev" data-icon="left"></i></button>
- <button data-act="designer"><span class="tile-icon" data-icon="house"></span><span><strong>صمّم منزلك</strong><small>خطط لمساحتك السكنية</small></span><i class="chev" data-icon="left"></i></button>
+ <button data-act="designer"><span class="tile-icon" data-icon="house"></span><span><strong>صمّم منزلك</strong><small>تصميم مستقل لكل قطعة</small></span><i class="chev" data-icon="left"></i></button>
  <button data-act="assistant"><span class="tile-icon" data-icon="sparkles"></span><span><strong>المساعد الهندسي</strong><small>اسأل عن قطعتك</small></span><i class="chev" data-icon="left"></i></button>
 </section>
 <section id="map-section" class="wrap section map-section">
@@ -682,16 +686,12 @@ async function showMap(mode){
   gEl.hidden=true;svg.removeAttribute('hidden');
   mapNotice('التراكب متوقف إلى حين اعتماد الإسناد الجغرافي من نقاط مساحية مؤكدة.');return;
  }
- if(!geography&&!configCenter&&!currentGps){
-  gEl.hidden=true;svg.removeAttribute('hidden');
-  mapNotice('تحتاج خريطة Google إلى مفتاح مقيّد وموقع مرجعي مؤكد أو إذن استخدام موقعك.');return;
- }
  if(!config.googleMapsKey){gEl.hidden=true;svg.removeAttribute('hidden');mapNotice('خريطة Google تحتاج مفتاح واجهة مقيّداً. راجع تعليمات التشغيل والإعداد.');return}
  try{
   const maps=await getMaps();if(googleMode!==mode)return;
   gEl.hidden=false;svg.setAttribute('hidden','');
   const center=geography?geography.point(active?.at||[(left+right)/2,(planTop+bottom)/2]):currentGps||configCenter;
-  if(!googleMap)googleMap=new maps.Map(gEl,{center,zoom:16,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,scaleControl:true});
+  if(!googleMap)googleMap=new maps.Map(gEl,{center:center||{lat:0,lng:0},zoom:center?16:2,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,scaleControl:true});
   googleMap.setMapTypeId(mode==='overlay'?'satellite':mode);
   if(mode==='overlay')drawOverlay(maps);else clearOverlay();
   if(currentGps)drawGps(maps);
@@ -728,6 +728,11 @@ function stopGps(){
  $('#gps-pill').hidden=true;
  const status=$('#gps-detail');if(status)status.textContent='أُوقفت متابعة الموقع.';
 }
+function gpsMarkup(dest){
+ const {lat,lng,accuracy}=currentGps;
+ const locLink='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lng);
+ return `<bdi>${lat.toFixed(6)}, ${lng.toFixed(6)}</bdi> · <a href="${locLink}" target="_blank" rel="noopener">افتح موقعي بخرائط Google</a><br><span class="gps-dot"></span> دقة الموقع ${mfmt(accuracy)}${accuracy>40?' · الإشارة ضعيفة':''}${dest?` · المسافة المباشرة إلى نقطة الوصول ${mfmt(haversine(currentGps,dest))}`:''}`;
+}
 function openNavigation(){
  const item=active&&!isFacility(active)?active:parcelMap.get(saved);
  const access=item&&approvedAccess(item.id);
@@ -735,7 +740,7 @@ function openNavigation(){
  const note=!item?'اختر قطعة عبر البحث أو المخطط لتحديد الوجهة.':!geography?'يلزم إسناد المخطط جغرافياً بنقاط مساحية مؤكدة لربط القطعة بالموقع الحقيقي.':!access?'لا تتوفر نقطة وصول مؤكدة لهذه القطعة في إعدادات المسح.':'يعتمد المسار على الطرق المتاحة في خرائط Google ونقطة الوصول المعتمدة.';
  openDialog('ودّيني لقطعتي',`<p><strong>${plotName(item)}</strong></p><p class="notice">${note}</p>
  ${!item?action('اختيار قطعة','focus-search','search','primary'):''}
- <div class="gps-detail" id="gps-detail">${currentGps?`<span class="gps-dot"></span> دقة آخر تحديد ${mfmt(currentGps.accuracy)}.`:'يمكنك تحديد موقعك بإذن المتصفح. يُستخدم الموقع أثناء هذه الجلسة.'}</div>
+ <div class="gps-detail" id="gps-detail">${currentGps?gpsMarkup(access):'يمكنك تحديد موقعك بإذن المتصفح. يُستخدم الموقع أثناء هذه الجلسة.'}</div>
  ${action('تحديد موقعي ومتابعته','start-gps','locate','soft')}
  ${options.length?`<div class="model-toolbar"><label for="travel">طريقة التنقل</label><select id="travel">${options.map(m=>`<option value="${m}">${m==='WALKING'?'مشياً':'بالسيارة'}</option>`).join('')}</select>${action('اعرض المسار','route','navigate','primary')}<a class="soft" id="external-nav" target="_blank" rel="noopener" href="${googleLink(access,options[0])}">فتح Google Maps</a></div>`:''}
  <p id="route-status" class="note">الشوارع المرسومة في المخطط قد تكون مستقبلية.</p>`);
@@ -743,18 +748,19 @@ function openNavigation(){
  if(access&&navWatch===null&&currentGps===null)startGps();
 }
 function startGps(temporary=false){
- const detail=$('#gps-detail');const report=message=>{if(detail?.isConnected)detail.textContent=message;else mapNotice(message)};
+ const report=message=>{const detail=$('#gps-detail');if(dialog.open&&detail)detail.textContent=message;else mapNotice(message)};
  if(!navigator.geolocation){report('خدمة تحديد الموقع غير متاحة في المتصفح. افتح الموقع عبر HTTPS.');return}
  report('جارٍ طلب إذن الموقع من المتصفح…');
  const success=position=>{
   const c=position.coords;currentGps={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy};
   if(navWatch!==null){const pill=$('#gps-pill');pill.hidden=false;pill.innerHTML=`<span class="gps-dot"></span> دقة ${mfmt(c.accuracy)} · إيقاف GPS`}
-  if(detail?.isConnected){
+  const detail=$('#gps-detail');
+  if(dialog.open&&detail){
    const p=active&&!isFacility(active)?active:parcelMap.get(saved);
    const dest=p&&approvedAccess(p.id);
-   detail.innerHTML=`<span class="gps-dot"></span> دقة الموقع ${mfmt(c.accuracy)}${c.accuracy>40?' · الإشارة ضعيفة':''}${dest?` · المسافة المباشرة إلى نقطة الوصول ${mfmt(haversine(currentGps,dest))}`:''}`;
+   detail.innerHTML=gpsMarkup(dest);
   }
-  if(googleMap){drawGps(window.google.maps);if(temporary){if(gEl.hidden)showMap('roadmap');googleMap.panTo(currentGps)}}
+  if(googleMap){drawGps(window.google.maps);if(temporary){if(gEl.hidden)showMap('roadmap');googleMap.panTo(currentGps);googleMap.setZoom(17)}}
   else if(temporary){if(config.googleMapsKey)showMap('roadmap');else report(`تم تحديد موقعك بدقة ${mfmt(c.accuracy)}. يلزم مفتاح Google لعرضه على الخريطة.`)}
  };
  const failure=e=>{if(e.code===1)stopGps();report(e.code===1?'لم يُمنح إذن الموقع. يمكنك السماح به من إعدادات المتصفح.':e.code===3?'انتهت مهلة تحديد الموقع. جرّب مجدداً في مكان مكشوف.':'تعذّر تحديد الموقع الآن.')};
@@ -786,10 +792,6 @@ async function routeNow(){
  }catch{if(token===routeToken)status.textContent='تعذّر الحصول على مسار مؤكد من Google. تحقق من تفعيل Routes API، أو افتح التطبيق إلى نقطة الوصول.'}
 }
 
-const modelStyles={
- modern:'منزل عراقي عصري',classic:'منزل كلاسيكي',single:'منزل بطابق واحد',
- double:'منزل بطابقين',garden:'منزل بحديقة أمامية',minimal:'منزل بطراز بسيط'
-};
 let scriptLoaders=new Map(), homeDesign=null;
 function localScript(path){
  if(!scriptLoaders.has(path)){
@@ -849,94 +851,135 @@ function fitYard(poly,building,w,h,side){
  }
  return null;
 }
-function roomLayout(r,rooms,option){
- const rows=r.h>=r.w?Math.max(1,Math.ceil(Math.sqrt(rooms.length))):Math.max(1,Math.floor(Math.sqrt(rooms.length)));
- const result=[];let start=0;
- for(let j=0;j<rows;j++){
-  const n=Math.ceil((rooms.length-start)/(rows-j));
-  const row=rooms.slice(start,start+n);
-  if(option===1&&j%2===1)row.reverse();
-  const rowHeight=r.h/rows;
-  for(let i=0;i<n;i++)result.push({...row[i],x:r.x+i*r.w/n,y:r.y+j*rowHeight,w:r.w/n,h:rowHeight});
-  start+=n;
- }
+const houseTypes={liwan:'بيت بإيوان مظلّل',terrace:'بيت بتراس أمامي',screen:'بيت بواجهة مشبّكة'};
+const houseCache=new Map();
+function signature(id){let n=2166136261;for(const c of id)n=Math.imul(n^c.charCodeAt(0),16777619);return n>>>0}
+function defaultsFor(p){
+ const seed=signature(p.id),front=frontLength(p)||Math.sqrt(p.area);
+ const type=p.fronts>1?'terrace':front<7.9?'screen':'liwan';
+ return {family:4,beds:p.area>190?4:3,baths:2,floors:p.area>220&&seed%3===0?1:2,garage:true,garden:true,guests:p.area>=175,budget:'',option:0,type,seed};
+}
+function housePrefs(p){
+ const base=defaultsFor(p),saved=houseCache.get(p.id)?.prefs||store.get('house-v2:'+p.id,{})||{};
+ const prefs={...base,...saved,seed:base.seed};
+ if(!Object.hasOwn(houseTypes,prefs.type))prefs.type=base.type;
+ for(const [k,max] of Object.entries({family:30,beds:8,baths:6,floors:2}))prefs[k]=Math.max(1,Math.min(max,Math.round(+prefs[k]||base[k])));
+ prefs.option=Number(prefs.option)===1?1:0;
+ return prefs;
+}
+function divideFloor(r,list,core,prefs){
+ const m=data.metresPerUnit,wide=r.w*m>=7.3&&list.length>=4;
+ const hallWidth=Math.min(1.15/m,r.w*.22);
+ const leftHall=prefs.option===0;
+ const x=wide?r.x+(r.w-hallWidth)*(.45+(prefs.seed%9)/100):leftHall?r.x:r.x+r.w-hallWidth;
+ const usable=core?core.y-r.y:r.h;
+ const hall={type:'hall',label:'ممر',x,y:r.y,w:hallWidth,h:usable,door:null};
+ const result=[hall];
+ const banks=wide?[list.filter((_,i)=>i%2===0),list.filter((_,i)=>i%2!==0)]:[list];
+ const weights={living:1.7,kitchen:1.15,guest:1.35,bed:1.4,bath:.65};
+ banks.forEach((bank,i)=>{
+  const leftBank=wide?i===0:!leftHall;
+  const start=leftBank?r.x:x+hallWidth,end=leftBank?x:r.x+r.w;
+  let y=r.y;
+  const total=bank.reduce((a,b)=>a+weights[b.type],0);
+  bank.forEach(room=>{
+   const h=usable*weights[room.type]/total;
+   result.push({...room,x:start,y,w:end-start,h,door:leftBank?'right':'left'});y+=h;
+  });
+ });
+ if(core)result.push({...core,label:'درج',type:'stairs',door:'front'});
  return result;
 }
 function designHome(p,prefs){
- const basis=basisFor(p),lot=p.p.map(basis.to),unit=data.metresPerUnit;
- const building=fitRectangle(lot,prefs.option?.82:.78,prefs.garden?.58:.78,prefs.garden?.13:.04);
+ const basis=basisFor(p),lot=p.p.map(basis.to),m=data.metresPerUnit,seed=prefs.seed;
+ const width=(prefs.type==='liwan'?.79:.85)+(seed%13)/170;
+ const depth=(prefs.garden?.65:.79)+((seed>>>6)%10)/155;
+ const building=fitRectangle(lot,width,depth,prefs.garden?.13:.03);
  if(!building)return null;
- const named=(label,type)=>({label,type});
- const list=[named('صالة','living'),named('مطبخ','kitchen')];
- if(prefs.guests)list.unshift(named('مجلس','guest'));
- if(prefs.floors>1)list.push(named('درج','stairs'));
- const byFloor=Array.from({length:prefs.floors},()=>[]);
- byFloor[0].push(...list);
- for(let i=0;i<prefs.beds;i++)byFloor[prefs.floors===1?0:1].push(named('نوم '+(i+1),'bed'));
- for(let i=0;i<prefs.baths;i++)byFloor[i%prefs.floors].push(named('حمام '+(i+1),'bath'));
- if(prefs.floors>1)byFloor[1].push(named('درج','stairs'));
- const floors=byFloor.map(x=>roomLayout(building,x,prefs.option));
- const garage=prefs.garage?fitYard(lot,building,2.6/unit,4.8/unit,prefs.option?'left':'right'):null;
- const yard=prefs.garden?fitYard(lot,building,2.2/unit,2.2/unit,prefs.option?'right':'left'):null;
- return {p,lot,basis,building,floors,garage,yard:garage&&yard&&overlap(garage,yard)?null:yard,prefs};
+ const upper={...building};
+ const retreat=building.h*(prefs.type==='terrace'?.17:prefs.type==='liwan'?.09:.045);
+ upper.y+=retreat;upper.h-=retreat;
+ const coreDepth=Math.min(3.25/m,building.h*.24);
+ const core=prefs.floors===2?{x:building.x,y:building.y+building.h-coreDepth,w:building.w,h:coreDepth}:null;
+ const program=Array.from({length:prefs.floors},()=>[]);
+ const room=(label,type)=>({label,type});
+ program[0].push(room('صالة','living'));
+ if(prefs.guests)program[0].push(room('مجلس','guest'));
+ if(prefs.type==='screen')program[0].unshift(room('مطبخ','kitchen'));else program[0].push(room('مطبخ','kitchen'));
+ for(let i=0;i<prefs.beds;i++){
+  const level=prefs.floors===2&&(i>0||prefs.beds<3)?1:0;program[level].push(room('نوم '+(i+1),'bed'));
+ }
+ for(let i=0;i<prefs.baths;i++)program[i%prefs.floors].push(room('حمام '+(i+1),'bath'));
+ if(prefs.option)program.forEach(rooms=>rooms.reverse());
+ const floors=program.map((list,i)=>divideFloor(i?upper:building,list,core,prefs));
+ const garage=prefs.garage?fitYard(lot,building,2.6/m,4.8/m,prefs.option?'left':'right'):null;
+ const yard=prefs.garden?fitYard(lot,building,2.0/m,2.0/m,prefs.option?'right':'left'):null;
+ return {p,basis,lot,building,upper,core,floors,prefs,garage,yard:garage&&yard&&overlap(garage,yard)?null:yard,height:3.1+(seed%4)*.1};
 }
-const roomColors={living:'#d6e8d9',kitchen:'#f2ddaf',bath:'#d0e5ec',bed:'#e1daed',guest:'#e8d2c3',stairs:'#dbcaa9'};
-function homeDiagram(design,index){
- const {lot,building,garage,yard,floors}=design, [x,y,z,w]=bBox(lot),pad=2.8;
- const rectangle=(r,fill,stroke='#53755d')=>`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx=".12" fill="${fill}" stroke="${stroke}" stroke-width=".13"/>`;
- const text=(r,s)=>`<text x="${r.x+r.w/2}" y="${r.y+r.h/2+.29}" text-anchor="middle" font-size="${Math.min(.97,r.w/4.5)}" fill="#244232">${s}</text>`;
- const rooms=floors[index];
- const windows=rooms.map(r=>{
-  const atFront=Math.abs(r.y-building.y)<.035,atBack=Math.abs(r.y+r.h-building.y-building.h)<.035;
-  if(!atFront&&!atBack)return '';
-  const yy=atFront?r.y:r.y+r.h;
-  return `<path d="M${r.x+r.w*.29} ${yy}h${r.w*.42}" stroke="#4786a1" stroke-width=".25"/>`;
+function houseFor(p){
+ if(!houseCache.has(p.id))houseCache.set(p.id,designHome(p,housePrefs(p)));
+ return houseCache.get(p.id);
+}
+const roomColors={living:'#dce6cb',kitchen:'#e8d5bc',bath:'#c6dce0',bed:'#e8dfd5',guest:'#dee1cb',stairs:'#d5c9b7',hall:'#fbf4e4'};
+function homeDiagram(d,i){
+ const rooms=d.floors[i], [x,y,z,w]=bBox(d.lot),pad=2,m=data.metresPerUnit;
+ const rect=(r,fill)=>`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fill}" stroke="#66735f" stroke-width=".075"/>`;
+ const names=rooms.map(r=>{
+  const small=r.type==='hall'||r.w*m<2;
+  const f=Math.min(.98,r.w/4.6,r.h/2.5);
+  return `${rect(r,roomColors[r.type])}<text x="${r.x+r.w/2}" y="${r.y+r.h*.48}" text-anchor="middle" font-size="${f}" fill="#253c32">${r.label}</text>
+  ${small?'':`<text direction="ltr" x="${r.x+r.w/2}" y="${r.y+r.h*.48+f*1.15}" text-anchor="middle" font-size="${f*.75}" fill="#536351">${(r.w*m).toFixed(1)} × ${(r.h*m).toFixed(1)} m</text>`}
+  ${r.door==='left'||r.door==='right'?`<path d="M${r.x+(r.door==='right'?r.w:0)} ${r.y+r.h*.45} v${Math.min(.9/m,r.h*.4)}" stroke="#f5edd9" stroke-width=".21"/>`:''}`;
  }).join('');
- const door=`<path d="M${building.x+building.w*.15} ${building.y}h${Math.min(1.5,building.w*.26)}" stroke="#a55c35" stroke-width=".27"/>`;
- return `<svg class="home-plan" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="مقترح توزيع الغرف على حدود القطعة" viewBox="${x-pad} ${y-pad} ${z-x+2*pad} ${w-y+2*pad}">
- <path d="${ringPath(lot)}" fill="#f3f6e9" stroke="#45644d" stroke-width=".22"/>${index===0&&garage?rectangle(garage,'#e0decf')+text(garage,'كراج'):''}
- ${index===0&&yard?rectangle(yard,'#bddaac')+text(yard,'حديقة'):''}${rooms.map(r=>rectangle(r,roomColors[r.type])+text(r,r.label)).join('')}${windows}${index===0?door:''}</svg>`;
+ return `<svg class="home-plan" xmlns="http://www.w3.org/2000/svg" aria-label="مسقط ${d.p.id} بأبعاد الغرف بالمتر" role="img" viewBox="${x-pad} ${y-pad} ${z-x+2*pad} ${w-y+2*pad}">
+ <path d="${ringPath(d.lot)}" fill="#d8e4c9" stroke="#657a59" stroke-width=".17"/>${rect(d.building,'#dacdb9')}${i===0&&d.garage?rect(d.garage,'#b9b9ae'):''}${i===0&&d.yard?rect(d.yard,'#9cbc8a'):''}${names}</svg>`;
 }
 function candidatesSelect(id,selected,placeholder='اختر القطعة'){
  return `<select id="${id}" aria-label="${placeholder}"><option value="">${placeholder}</option>${data.parcels.map(p=>`<option value="${p.id}" ${p.id===selected?'selected':''}>${p.id}</option>`).join('')}</select>`;
 }
-function openDesigner(prefill={}){
- const p=active&&!isFacility(active)?active:parcelMap.get(saved);
- openDialog('مصمم المنزل الذكي',`
- <p class="notice">تصميم استشاري أولي داخل حدود الرسم. يراجعه مهندس مختص لتحديد الأبعاد والاشتراطات قبل التنفيذ.</p>
- <form id="design-form"><div class="fields">
- <label>القطعة السكنية${candidatesSelect('design-plot',p?.id)}</label>
- <label>أفراد العائلة<input name="family" min="1" max="30" type="number" required value="4"></label>
- <label>غرف النوم<input name="beds" min="1" max="8" type="number" required value="${Number(prefill.beds)||3}"></label>
- <label>الطوابق<select name="floors"><option value="1">طابق واحد</option><option value="2" ${prefill.floors===2?'selected':''}>طابقان</option></select></label>
- <label>الحمامات<input name="baths" min="1" max="6" type="number" required value="2"></label>
- <label>الميزانية التقريبية (اختياري)<input name="budget" type="number" min="0" placeholder="دينار عراقي"></label>
- <label class="check"><input name="garage" type="checkbox" checked> كراج</label><label class="check"><input name="garden" type="checkbox" checked> حديقة</label><label class="check"><input name="guests" type="checkbox"> مجلس ضيوف</label>
- </div><div class="field-actions"><button class="primary">اقتراح التصميم</button></div></form>
- <div id="design-output"></div>`,true);
- const form=$('#design-form');let variant=0, floor=0;
+function openDesigner(){
+ const initial=active&&!isFacility(active)?active:parcelMap.get(saved)||data.parcels[0];
+ openDialog('تصميم بيتك',`<form id="design-form"><div class="fields">
+ <label>القطعة ${candidatesSelect('design-plot',initial.id)}</label><label>طراز المنزل<select name="type">${Object.entries(houseTypes).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+ <label>الطوابق<select name="floors"><option value="1">أرضي</option><option value="2">أرضي وأول</option></select></label>
+ <label>غرف النوم<input type="number" name="beds" min="1" max="8" required></label><label>الحمامات<input type="number" name="baths" min="1" max="6" required></label>
+ <label>أفراد العائلة<input type="number" name="family" min="1" max="30" required></label><label>ميزانية مرجعية بالدينار<input type="number" name="budget" min="0"></label>
+ <label class="check"><input type="checkbox" name="garage">كراج</label><label class="check"><input type="checkbox" name="garden">حديقة</label><label class="check"><input type="checkbox" name="guests">مجلس</label></div>
+ <div class="field-actions"><button class="primary">حفظ تصميم هذه القطعة</button><span id="save-status" role="status"></span></div></form><div id="design-output"></div>`,true);
+ const form=$('#design-form'),picker=$('#design-plot'),output=$('#design-output');let variant=0,floor=0;
  function generate(){
-  const plot=parcelMap.get($('#design-plot').value),formData=new FormData(form),output=$('#design-output');
-  if(!plot?.p){output.innerHTML='<p class="notice">اختر قطعة تتوفر حدودها الرقمية.</p>';return}
-  const prefs={...Object.fromEntries(formData),floors:Number(formData.get('floors')),beds:Number(formData.get('beds')),baths:Number(formData.get('baths')),option:variant};
-  const result=designHome(plot,prefs);if(!result){output.innerHTML='<p class="notice">تعذّر إيجاد مسقط مناسب داخل المضلع.</p>';return}
-  homeDesign=result;floor=Math.max(0,Math.min(floor,homeDesign.floors.length-1));
-  const {building,garage,yard,floors}=homeDesign;
-  const area=building.w*building.h*data.metresPerUnit**2;
-  const minBedroom=Math.min(...floors.flat().filter(r=>r.type==='bed').map(r=>r.w*r.h*data.metresPerUnit**2));
-  output.innerHTML=`<div class="field-actions"><strong>البديل ${variant?'الثاني':'الأول'}</strong><button class="soft" type="button" id="design-variant">تبديل البديل</button>
-   ${floors.length>1?'<button class="soft" type="button" id="design-floor">عرض '+(floor?'الأرضي':'الأول')+'</button>':''}
-   ${action('تصور ثلاثي الأبعاد','model-design','cube')}</div>${homeDiagram(homeDesign,floor)}
-   <p class="note">المسقط نحو ${sfmt(area)} لكل طابق. الخط الأزرق يبين مواضع نوافذ مقترحة، والبني المدخل المقترح. توزيع الغرف استرشادي ويحتاج تنظيم الممرات والأبواب.</p>
-   ${minBedroom<8?'<p class="notice">بعض غرف النوم صغيرة في هذا التصور. قلّل عدد الغرف أو جرّب طابقين.</p>':''}
-   ${(prefs.garage&&!garage)||(prefs.garden&&!yard)?'<p class="notice">تداخلت مساحة الكراج أو الحديقة مع المسقط المختار. جرّب البديل الثاني أو قلّل المتطلبات.</p>':''}
-   ${+prefs.family>prefs.beds*2?'<p class="note">راجع ملاءمة عدد الغرف لعدد أفراد العائلة.</p>':''}
-   ${prefs.budget?'<p class="note">أخذت الميزانية كمرجع للمراجعة مع المهندس. لم تُحتسب كلفة البناء.</p>':''}`;
-  $('#design-variant').onclick=()=>{variant=1-variant;generate()};
+  const p=parcelMap.get(picker.value);homeDesign=null;
+  if(!p?.p||!form.checkValidity()){output.textContent='اختر قطعة وأكمل القيم ضمن الحدود المعروضة.';return}
+  const prefs=housePrefs(p);
+  for(const name of ['floors','beds','baths','family'])prefs[name]=Number(form.elements[name].value);
+  for(const name of ['garage','guests','garden'])prefs[name]=form.elements[name].checked;
+  prefs.type=form.elements.type.value;prefs.budget=form.elements.budget.value;prefs.option=variant;
+  homeDesign=designHome(p,prefs);const d=homeDesign;
+  if(!d){output.textContent='تعذّر تكوين مسقط داخل هذه الحدود.';return}
+  floor=Math.min(floor,prefs.floors-1);
+  const m=data.metresPerUnit,r=floor?d.upper:d.building;
+  output.innerHTML=`<div class="house-summary"><strong>${houseTypes[prefs.type]} · <bdi>${p.id}</bdi></strong><span>${floor?'الطابق الأول':'الطابق الأرضي'} · ${sfmt(r.w*r.h*m*m)} · ارتفاع الطابق ${mfmt(d.height)}</span></div>
+  <div class="field-actions">${action('شاهد البيت بالمتر','model-design','cube','primary')}<button type="button" class="soft" id="design-variant">تبديل التوزيع</button>
+  ${prefs.floors===2?`<button type="button" class="soft" id="design-floor">عرض ${floor?'الأرضي':'الأول'}</button>`:''}</div>
+  ${homeDiagram(d,floor)}<p class="note">الأبعاد بالمتر، وحدود الأرض مأخوذة من الرسم. التصميم استشاري أولي للمراجعة مع مهندس.</p>
+  ${d.floors.flat().some(r=>r.type==='bed'&&r.w*r.h*m*m<8)?'<p class="notice">بعض غرف النوم أصغر من ٨ م² في هذا البديل. جرّب تقليل الغرف أو إضافة طابق.</p>':''}
+  ${(prefs.garage&&!d.garage)||(prefs.garden&&!d.yard)?'<p class="note">تعذّر استيعاب بعض المساحات الخارجية المطلوبة في هذا التوزيع.</p>':''}`;
+  $('#design-variant').onclick=()=>{variant=1-variant;$('#save-status').textContent='';generate()};
   if($('#design-floor'))$('#design-floor').onclick=()=>{floor=1-floor;generate()};
  }
- form.onsubmit=e=>{e.preventDefault();generate()};
- if(p?.p)generate();
+ function load(){
+  const p=parcelMap.get(picker.value);floor=0;$('#save-status').textContent='';
+  if(!p){generate();return}
+  const prefs=housePrefs(p);variant=prefs.option;
+  for(const el of form.elements){if(!(el.name in prefs))continue;if(el.type==='checkbox')el.checked=!!prefs[el.name];else el.value=prefs[el.name]}
+  generate();
+ }
+ form.oninput=e=>{if(e.target===picker)return;$('#save-status').textContent='';generate()};picker.onchange=load;
+ form.onsubmit=e=>{e.preventDefault();generate();if(!homeDesign)return;
+  const d=homeDesign,ok=store.set('house-v2:'+d.p.id,d.prefs);houseCache.set(d.p.id,d);
+  $('#save-status').textContent=ok?'حُفظ على هذا الجهاز للقطعة '+d.p.id:'تعذّر التخزين الدائم. التصميم متاح لهذه الجلسة.';
+ };
+ load();
 }
 function comparisonRows(a,b){
  const near=(p,k)=>{const n=nearestFacility(p,k);return n?n.f.name+' · '+mfmt(n.d):notAvailable};
@@ -960,58 +1003,44 @@ function openCompare() {
  }
  $('#compare-a').onchange=compare;$('#compare-b').onchange=compare;compare();
 }
-function assistantAnswer(raw){
- const q=normal(raw).replace(/[\u064b-\u065f]/g,'');
- const plotRefs=[...q.matchAll(/\d{1,3}\s*(?:[-–]?\s*[ab](?![a-z]))?/g)].map(m=>findPlots(m[0])).filter(x=>x.length);
- const p=plotRefs.length?plotRefs[0].length===1?plotRefs[0][0]:active&&!isFacility(active)&&plotRefs[0].includes(active)?active:null:active&&!isFacility(active)?active:parcelMap.get(saved);
- if(/(اخبار|أخبار|مستجد|توزيع الاراضي)/.test(q))return {text:config.news?.length?'توجد مستجدات مضافة إلى قسم مستجدات أبو الجدايل. يمكنك فتح المصدر والتاريخ هناك.':'لا توجد مستجدات مؤكدة حالياً في الدليل.',act:'news'};
- if(/(حرار|صيف|تهوي|إضاءة|اضاءة|خصوص|ظل|شمس)/.test(q))return {text:'خفّف تعرض النوافذ الكبيرة لشمس الغرب عند تأكيد الاتجاه، واستعمل تظليلاً خارجياً. فتحات على جهتين تساعد على التهوية المتقاطعة عندما يكون الهواء مناسباً. انقل فتحات غرف النوم عن محاور الرؤية المباشرة من الشارع، وراجع الظلال والخصوصية مع المهندس.'};
- if(/(قارن|الفرق|مقارن)/.test(q)){
-  if(plotRefs.length>=2&&plotRefs[0].length===1&&plotRefs[1].length===1){
-   const a=plotRefs[0][0],b=plotRefs[1][0];
-   return {text:`${a.id} مساحتها ${afmt(a.area)} وواجهتها ${mfmt(frontLength(a))}. ${b.id} مساحتها ${afmt(b.area)} وواجهتها ${mfmt(frontLength(b))}.`,act:'compare'};
-  }
-  return {text:'استخدم رقم القطعة والتصنيف لكل قطعة، أو افتح جدول المقارنة.',act:'compare'};
- }
- if(/(اروح|أروح|وديني|ودّيني|ملاحة|طريق|وصول)/.test(q))return {text:p?(approvedAccess(p.id)?`تتوفر نقطة وصول مؤكدة للقطعة ${p.id}. افتح الملاحة لاختيار السيارة أو المشي.`:'عرض مسار إلى القطعة يحتاج إسناداً جغرافياً ونقطة وصول مؤكدة. توجد إحداثيات محلية للعرض على الرسم.'):'حدد القطعة أولاً للانتقال إلى خيارات الملاحة.',act:'nav',p};
- if(/(تصميم|غرف|كراج|منزل|بيت|استغل|مساحات)/.test(q)){
-  const beds=Number(q.match(/(\d+)\s*غرف/)?.[1])||(/أربع|اربع/.test(q)?4:0);
-  const floors=/طابقين|طابقان|2 طابق/.test(q)?2:undefined;
-  return {text:(p?`يمكن تجربة مسقط استشاري للقطعة ${p.id}.`:'اختر قطعة لملاءمة التصور مع حدودها.')+' ضع المدخل والكراج قرب واجهة الوصول المؤكدة، واجعل المطبخ والصالة قريبين. جرّب بديلين وقارن التهوية والخصوصية قبل تثبيت المسقط.',act:'designer',p,beds,floors};
- }
- if(!p)return {text:plotRefs[0]?.length?'هذا الرقم له أكثر من تصنيف. حدّد A أو B في سؤالك.':'حدد القطعة من الخريطة أو اكتب رقمها وتصنيفها، مثل 150-A.'};
- const kind=Object.entries({school:/مدرس/,garden:/حديق|متنزه/,mosque:/مسجد|جامع/,market:/سوق/,health:/صحي|مستوصف/,parking:/موقف/,utility:/كهرب/}).find(([,r])=>r.test(q))?.[0];
- if(kind||/اقرب|أقرب/.test(q)){
-  const n=nearestFacility(p,kind||'all');
-  return {text:n?`الأقرب للقطعة ${p.id} في المخطط هو ${n.f.name}، على بعد نحو ${mfmt(n.d)} في خط مستقيم.`:'المسافة غير متوفرة من البيانات الحالية.',p};
- }
- if(/ركني|وسط|واجه/.test(q))return {text:`القطعة ${p.id} · ${locationLabel(p)}. طول أكبر واجهة محسوبة ${mfmt(frontLength(p))}.`,p};
- if(/مساح|شكد|كم متر|ضلع|ابعاد|أبعاد/.test(q))return {text:`مساحة ${p.id} ${afmt(p.area)}${p.p?'، '+areaSource(p):''}.${p.pair?' مساحة A وB مجتمعتين في الرسم '+afmt(p.pair)+'.':''}`,p};
- return {text:`${plotName(p)} مساحتها ${afmt(p.area)}. أستطيع إظهارها على المخطط والإجابة عن مساحتها وواجهاتها وأقرب مرافقها.`,act:'show-on-map',p};
-}
 function openAssistant(){
- openDialog('مساعد أبو الجدايل',`
- <p class="notice">مساعد محلي يجيب بقواعد مبنية على المخطط، وإرشاد معماري أولي.</p>
- <div class="inline-buttons">${['شكد مساحة قطعتي؟','شنو أقرب مدرسة؟','شلون أقلل حرارة البيت؟'].map(q=>`<button type="button" class="chip" data-prompt="${q}">${q}</button>`).join('')}</div>
- <div class="chat-log" id="chat-log" aria-live="polite"><div class="message">أهلاً بك. ${active&&!isFacility(active)?'القطعة المحددة '+active.id+'.':'اكتب رقم القطعة أو اسأل عن توزيع المنزل والمرافق.'}</div></div>
- <form id="chat-form" class="chat-form"><input id="chat-input" aria-label="سؤالك الهندسي" placeholder="اكتب سؤالك…" maxlength="240" required><button class="primary">إرسال</button></form>`);
- const form=$('#chat-form'),input=$('#chat-input'),log=$('#chat-log');
- function ask(q){
-  if(!q.trim())return;
-  const m=document.createElement('div');m.className='message user';m.textContent=q;log.append(m);
-  const answer=assistantAnswer(q),a=document.createElement('div');a.className='message';a.textContent=answer.text;
-  if(answer.act){
-   const b=document.createElement('button');b.type='button';b.className='soft';b.style.display='flex';b.textContent=({designer:'افتح المصمم',nav:'خيارات الملاحة',compare:'افتح المقارنة',news:'عرض المستجدات','show-on-map':'عرض القطعة'})[answer.act];
-   b.onclick=()=>{
-    if(answer.p)select(answer.p,{scroll:true});
-    if(answer.act==='designer')openDesigner(answer);else if(answer.act==='news'){closeDialog();section('news')}else if(answer.act==='show-on-map')closeDialog();else actions[answer.act]();
-   };
-   a.append(b);
-  }
-  log.append(a);log.scrollTop=log.scrollHeight;input.value='';
+ const parcel=active&&!isFacility(active)?active:parcelMap.get(saved);
+ openDialog('مساعد أبو الجدايل',`<p class="note">ترسل أسئلتك وأرقام القطع المختارة إلى خدمة الذكاء الاصطناعي. ${parcel?'القطعة المحددة '+parcel.id:''}</p>
+ <div class="chat-log" id="chat-log" aria-live="polite"></div><p class="notice" id="ai-state">جارٍ التحقق من اتصال الخادم…</p>
+ <form id="chat-form" class="chat-form"><input id="chat-input" aria-label="سؤالك" maxlength="1000" required placeholder="اسأل عن قطعتك أو تصميم بيتك"><button class="primary" disabled>إرسال</button></form>`);
+ const state=$('#ai-state'),log=$('#chat-log'),form=$('#chat-form'),input=$('#chat-input'),submit=form.querySelector('button');
+ const messages=[],controller=new AbortController();cleanupDialog=()=>controller.abort();
+ let endpoint=null;
+ try{
+  const url=new URL(config.assistantEndpoint||'./api/assistant',location.href);
+  if(url.protocol==='https:'||(['127.0.0.1','localhost','[::1]'].includes(url.hostname)&&url.protocol==='http:'))endpoint=url;
+ }catch{}
+ if(!endpoint){state.textContent='افتح النسخة المستضافة على HTTPS لتشغيل المساعد. تعليمات الربط في README.txt.';return}
+ async function request(options){
+  const response=await fetch(endpoint,{...options,signal:controller.signal,cache:'no-store'});
+  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('اربط الموقع بالخادم server.mjs. راجع README.txt.');
+  const data=await response.json();if(!response.ok)throw Error(data.error||'تعذّر الاتصال بالخادم.');return data;
  }
- form.onsubmit=e=>{e.preventDefault();ask(input.value)};
- $$('[data-prompt]').forEach(b=>{b.onclick=()=>ask(b.dataset.prompt)});
+ request({method:'GET'}).then(status=>{submit.disabled=!status.ready;state.textContent=status.ready?'متصل بخدمة الذكاء الاصطناعي.':'لتفعيل المساعد، أضف OPENAI_API_KEY في أسرار الخادم ثم أعد تشغيله.'}).catch(e=>{if(!controller.signal.aborted)state.textContent=e.message});
+ form.onsubmit=async e=>{
+  e.preventDefault();const q=input.value.trim();if(!q||submit.disabled)return;
+  const message={role:'user',content:q};submit.disabled=true;input.readOnly=true;
+  const user=document.createElement('div');user.className='message user';user.textContent=q;log.append(user);state.textContent='المساعد يقرأ سؤالك…';
+  const refs=new Set(parcel?[parcel.id]:[]);
+  for(const text of [...messages.slice(-4).filter(m=>m.role==='user').map(m=>m.content),q]){
+   for(const ref of normal(text).matchAll(/\d{1,3}\s*(?:[-–]?\s*[ab])?/g))for(const p of findPlots(ref[0]))refs.add(p.id);
+  }
+  try{
+   const design=parcel?houseFor(parcel):null;
+   const proposal=design?{id:parcel.id,type:design.prefs.type,levels:design.floors.length,beds:design.prefs.beds,baths:design.prefs.baths,
+    widthM:+(design.building.w*data.metresPerUnit).toFixed(2),depthM:+(design.building.h*data.metresPerUnit).toFixed(2),floorHeightM:design.height}:null;
+   const others=[...refs].filter(id=>id!==parcel?.id).slice(-5);
+   const result=await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:[...messages.slice(-8),message],parcels:parcel?[parcel.id,...others]:[...refs].slice(-6),proposal})});
+   const reply=document.createElement('div');reply.className='message';reply.textContent=result.answer;log.append(reply);
+   messages.push(message,{role:'assistant',content:result.answer.slice(0,1700)});input.value='';state.textContent='';log.scrollTop=log.scrollHeight;
+  }catch(error){if(!controller.signal.aborted){user.remove();state.textContent=error.message}}
+  finally{submit.disabled=false;input.readOnly=false}
+ };
 }
 function canonical(p){
  const base=safeHttp(config.publicSiteUrl)||(location.protocol==='file:'?null:location.href);
@@ -1108,11 +1137,11 @@ function openFacilityImage(){
 }
 
 function openModel(item,design=null){
+ if(item?.p&&!isFacility(item)){showHouse(design||houseFor(item));return}
  if(item&&!item.p){openDialog('التصور ثلاثي الأبعاد','<p class="notice">حدود هذه القطعة غير محسومة في النسخة الرقمية.</p>');return}
  openDialog(item?plotName(item)+' · ثلاثي الأبعاد':'جولة ثلاثية الأبعاد في المشروع',`
  <p class="notice">${concept}</p>
  <div class="model-toolbar">
- ${item&&!isFacility(item)&&!design?`<label for="model-style">طراز المنزل</label><select id="model-style">${Object.entries(modelStyles).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select>`:''}
  <button class="soft" id="model-angle" type="button">مستوى الشارع</button><button class="soft" id="model-forward" type="button" hidden>تقدّم</button><button class="soft" id="model-back" type="button" hidden>تراجع</button><button class="soft" id="model-light" type="button">عرض ليلي</button><button class="icon-btn" id="model-zoom-in" type="button" aria-label="تكبير المجسم">${svgIcon('plus')}</button><button class="icon-btn" id="model-zoom-out" type="button" aria-label="تصغير المجسم">${svgIcon('minus')}</button>
  </div>
  <div id="viewer" class="viewer" aria-label="عارض المجسم" tabindex="0"><p class="notice">جارٍ تحميل المجسم…</p></div><p class="note">اسحب لتدوير المشهد، واضغط على + أو − لتغيير المسافة. الإضاءة والأبنية والأرصفة مقترحة.</p>`,true);
@@ -1135,7 +1164,8 @@ function runModel(host,item,design){
  const layout=new T.Group();scene.add(layout);
  const colors={garden:'#b5c898',school:'#8faab7',mosque:'#b7c3a0',parking:'#bbb7a9',utility:'#b3a6af',health:'#cba998',market:'#c0a181'};
  const centerAt=item?item.at:[(left+right)/2,(planTop+bottom)/2];
- const local=([x,y])=>[x-centerAt[0],y-centerAt[1]];
+ const unit=data.metresPerUnit;
+ const local=([x,y])=>[(x-centerAt[0])*unit,(y-centerAt[1])*unit];
  const mats=new Map(), geometries=new Map();
  function material(c,emissive=false){
   if(!mats.has(c))mats.set(c,new T.MeshStandardMaterial({color:c,roughness:.86,emissive:emissive?c:'#000000',emissiveIntensity:0,side:T.DoubleSide}));
@@ -1175,32 +1205,22 @@ function runModel(host,item,design){
  function dimensionedRect(basis,r,height,color,base=0){
   const [x,z]=local(basis.from([r.x+r.w/2,r.y+r.h/2]));
   const angle=-Math.atan2(basis.u[1],basis.u[0]);
-  primitive('box',x,base+height/2,z,r.w,height,r.h,color,angle);
+  primitive('box',x,base+height/2,z,r.w*unit,height,r.h*unit,color,angle);
  }
- function home(p,style,full){
-  const basis=basisFor(p),q=p.p.map(basis.to);
-  const r=fitRectangle(q,style==='garden'?.62:.72,style==='garden'?.54:.65,style==='garden'?.16:.06);
-  if(!r)return;
-  const h=style==='double'?6.2:style==='single'?3.1:style==='classic'?4.8:style==='minimal'?3.3:3.5+(p.n%3===0?2.45:0);
-  const cl={classic:'#dfc399',minimal:'#ededdf',garden:'#d7ccb6',modern:'#eee1ca',single:'#d8ccad',double:'#f0e3cc'};
-  dimensionedRect(basis,r,h,cl[style]||cl.modern);
-  if(!full){
-   dimensionedRect(basis,r,.22,'#b5ab93',h);
-   const windows={x:r.x+r.w*.31,y:r.y-.08,w:r.w*.38,h:.15};
-   dimensionedRect(basis,windows,.67,'#76888a',1.18);
-   if(h>4.6)dimensionedRect(basis,windows,.62,'#76888a',3.55);
-   return;
+ function home(p){
+  const d=houseFor(p);if(!d)return;
+  const r=d.building,H=d.height,palette=['#ded0b7','#e4d8c3','#e0d6c8','#d0bea8'];
+  const stone=palette[(d.prefs.seed>>>8)%4];
+  for(let i=0;i<d.floors.length;i++){
+   const box=i?d.upper:r,y=H*i;
+   dimensionedRect(d.basis,box,H,stone,y);
+   dimensionedRect(d.basis,box,.18,'#e5dfcd',y+H);
+   for(const room of d.floors[i].filter(room=>Math.abs(room.y-box.y)<.01)){
+    const w=room.w*.50,door=room.type==='hall';
+    dimensionedRect(d.basis,{x:room.x+(room.w-w)/2,y:room.y-.05,w,h:.13},door?2.16:1.65,door?'#76543e':'#719193',y+(door?0:.82));
+   }
   }
-  dimensionedRect(basis,{x:r.x-.12,y:r.y-.12,w:r.w+.24,h:r.h+.24},.36,style==='classic'?'#a88662':'#b5ab93',h);
-  const garage=fitYard(q,r,2.5/data.metresPerUnit,4.7/data.metresPerUnit,'right');
-  if(garage)dimensionedRect(basis,garage,.105,'#a7a9a0');
-  const lawn=fitYard(q,r,1.9/data.metresPerUnit,2/data.metresPerUnit,'left');
-  if(lawn&&(!garage||!overlap(lawn,garage))){dimensionedRect(basis,lawn,.12,'#93ab76');tree(basis.from([lawn.x+lawn.w/2,lawn.y+lawn.h/2]),.62)}
-  dimensionedRect(basis,{x:r.x+r.w*.47,y:r.y-.12,w:r.w*.17,h:.21},2,'#755c46');
-  for(const side of [.24,.71]){
-   dimensionedRect(basis,{x:r.x+r.w*side,y:r.y-.075,w:r.w*.15,h:.13},.83,'#557381',1.17);
-   if(h>4.6)dimensionedRect(basis,{x:r.x+r.w*side,y:r.y-.075,w:r.w*.15,h:.13},.77,'#557381',3.45);
-  }
+  if(d.yard){const y=d.yard;tree(d.basis.from([y.x+y.w/2,y.y+y.h/2]),.85)}
  }
  function amenity(f,full){
   const basis=basisFor(f),q=f.p.map(basis.to);
@@ -1234,27 +1254,13 @@ function runModel(host,item,design){
    }
   }
  }
- function renderHousePlan(d){
-  surface(d.p.p,'#dce4c7',.1);
-  d.floors.forEach((rooms,f)=>rooms.forEach(r=>{
-   const base=f*3.12;
-   dimensionedRect(d.basis,r,.25,roomColors[r.type],base);
-   if(f===d.floors.length-1){
-    dimensionedRect(d.basis,{x:r.x,y:r.y,w:r.w,h:.12},.95,'#ece3cb',base);
-    dimensionedRect(d.basis,{x:r.x,y:r.y,w:.12,h:r.h},.95,'#ece3cb',base);
-   }
-  }));
-  if(d.garage)dimensionedRect(d.basis,d.garage,.14,'#a9aaa0');
-  if(d.yard){dimensionedRect(d.basis,d.yard,.13,'#a2b981');tree(d.basis.from([d.yard.x+d.yard.w/2,d.yard.y+d.yard.h/2]),.65)}
- }
  function clearLayout(){
   for(const mesh of [...layout.children]){layout.remove(mesh);if(mesh.isInstancedMesh)mesh.dispose();else mesh.geometry.dispose()}
  }
- function build(style='modern'){
+ function build(){
   clearLayout();
-  if(design){renderHousePlan(design);batch();return}
   if(item){
-   if(isFacility(item))amenity(item,true);else{surface(item.p,'#c5d1aa',.19);home(item,style,true)}
+   amenity(item,true);
    batch();return;
   }
   surface(data.outline,'#b3b9a6',.01);
@@ -1264,19 +1270,19 @@ function runModel(host,item,design){
    if(p.front&&p.n%2===0){
     const m=[(p.front[0][0]+p.front[1][0])/2,(p.front[0][1]+p.front[1][1])/2],a=p.front[0],b=p.front[1];
     const [x,z]=local(m),angle=-Math.atan2(b[1]-a[1],b[0]-a[0]);
-    primitive('box',x,.15,z,distance(a,b),.24,.56,'#ddd7c4',angle);
+    primitive('box',x,.15,z,distance(a,b)*unit,.24,.56,'#ddd7c4',angle);
     if(p.n%8===0){
      primitive('cylinder',x,1.65,z,.18,3.3,.18,'#64775e');
      primitive('sphere',x,3.25,z,.52,.32,.52,'#e9bb64');
     }
    }
-   home(p,p.n%9===0?'double':p.n%5===0?'minimal':'modern',false);
+   home(p);
   }
   for(const f of data.facilities)amenity(f,false);
   batch();
  }
  const bounds=item?bBox(item.p):data.bounds;
- const span=Math.max(bounds[2]-bounds[0],bounds[3]-bounds[1]);
+ const span=Math.max(bounds[2]-bounds[0],bounds[3]-bounds[1])*unit;
  let az=.64, tilt=.85, radius=span*(item?1.85:1.64), night=false, street=false, target=[0,0], livePointers=new Map();
  function draw(){
   camera.position.set(target[0]+Math.sin(az)*Math.cos(tilt)*radius,Math.sin(tilt)*radius+(street?1.8:0),target[1]+Math.cos(az)*Math.cos(tilt)*radius);
@@ -1322,9 +1328,338 @@ function runModel(host,item,design){
  $('#model-back').onclick=()=>{keys.ArrowDown();draw()};
  $('#model-light').onclick=()=>{night=!night;$('#model-light').textContent=night?'عرض نهاري':'عرض ليلي';setNight()};
  $('#model-zoom-in').onclick=()=>zoomBy(.8);$('#model-zoom-out').onclick=()=>zoomBy(1.25);
- if($('#model-style'))$('#model-style').onchange=e=>{build(e.target.value);setNight()};
+
  build();resize();setNight();
  return ()=>{ro.disconnect();clearLayout();for(const m of mats.values())m.dispose();for(const g of geometries.values())g.dispose();renderer.dispose();renderer.forceContextLoss()};
+}
+
+// Local attachments are stored per parcel, in this browser.
+const sessionModels = new Map();
+async function storedHouseModel(id, file) {
+ if (!file && sessionModels.has(id)) return sessionModels.get(id);
+ let db;
+ try {
+  db = await new Promise((resolve, reject) => {
+   const req = indexedDB.open('abu-jadayel-house-files', 1);
+   req.onupgradeneeded = () => req.result.createObjectStore('houses');
+   req.onsuccess = () => resolve(req.result);
+   req.onerror = () => reject(req.error);
+  });
+  return await new Promise((resolve, reject) => {
+   const tx = db.transaction('houses', file ? 'readwrite' : 'readonly');
+   const store = tx.objectStore('houses');
+   const req = file ? store.put(file, id) : store.get(id);
+   tx.oncomplete = () => resolve(file || req.result);
+   tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+ } finally { if (db) db.close(); }
+}
+async function loadHouseMesh(buffer) {
+ if(buffer.byteLength < 20) throw Error('الملف قصير. اختر مجسماً بصيغة GLB.');
+ const head = new DataView(buffer);
+ if(head.getUint32(0,true)!==0x46546c67 || head.getUint32(4,true)!==2 || head.getUint32(12,true)>buffer.byteLength-20)
+  throw Error('يتطلب العارض ملف GLB بإصدار glTF 2.0.');
+ const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,head.getUint32(12,true))));
+ if([...(doc.images||[]),...(doc.buffers||[])].some(r=>r.uri && !r.uri.startsWith('data:')))
+  throw Error('أعد التصدير مع تضمين الخامات والصور داخل ملف GLB.');
+ if((doc.extensionsRequired||[]).some(v=>['KHR_draco_mesh_compression','EXT_meshopt_compression','KHR_texture_basisu'].includes(v)))
+  throw Error('أعد تصدير GLB بخامات PNG أو JPEG وبدون ضغط Draco أو Meshopt.');
+ await localScript('./vendor/gltf-loader.js');
+ const parsed = await new window.ParcelGLTFLoader().parseAsync(buffer,'');
+ return parsed.scene;
+}
+function releaseHouseMesh(root) {
+ if(!root)return;
+ const materials=new Set(),geometries=new Set(),textures=new Set();
+ root.traverse(o=>{
+  if(o.geometry)geometries.add(o.geometry);
+  if(o.material)for(const mat of [].concat(o.material))materials.add(mat);
+ });
+ for(const mat of materials)for(const val of Object.values(mat))if(val?.isTexture)textures.add(val);
+ for(const tex of textures){tex.dispose();tex.source?.data?.close?.();}
+ materials.forEach(v=>v.dispose());geometries.forEach(v=>v.dispose());
+}
+
+// The house model uses a frontage-aligned coordinate frame; all scene lengths are metres.
+function showHouse(d){
+ if(!d){openDialog('مجسم المنزل','<p class="notice">تعذّر تكوين تصميم لهذه القطعة.</p>');return}
+ const m=data.metresPerUnit,levels=d.floors.length;
+ openDialog('بيت القطعة '+d.p.id,`
+ <div class="house-summary"><strong>${houseTypes[d.prefs.type]}</strong><span>البناء الأرضي ${mfmt(d.building.w*m)} × ${mfmt(d.building.h*m)} · ارتفاع الطابق ${mfmt(d.height)}</span></div>
+ <div class="model-toolbar"><label>المشهد <select id="house-view"><option value="outside">الواجهة الخارجية</option><option value="0">داخل الأرضي</option>${levels===2?'<option value="1">داخل الأول</option>':''}</select></label>
+ <label class="soft" for="house-file" style="cursor:pointer">إضافة مجسم GLB للقطعة</label><input id="house-file" class="house-file-input" type="file" accept=".glb,model/gltf-binary">
+ <button type="button" class="soft" id="model-light">عرض ليلي</button><button type="button" class="soft" id="house-front">أمام البيت</button>
+ <button type="button" class="icon-btn" id="model-zoom-in" aria-label="تكبير">${svgIcon('plus')}</button><button type="button" class="icon-btn" id="model-zoom-out" aria-label="تصغير">${svgIcon('minus')}</button></div>
+ <p id="file-model-status" class="note" role="status" hidden></p><div id="viewer" class="viewer" tabindex="0" aria-label="مجسم البيت بمقياس المتر"><p class="notice">جارٍ بناء المجسم…</p></div>
+ <p class="note">اسحب للدوران، وبإصبعين للتقريب. ${concept}. الارتفاعات ومقاسات الأثاث تصميمية، وأبعاد الأرض تقديرية من الرسم.</p>`,true);
+ const host=$('#viewer');
+ localScript('./vendor/three.min.js').then(()=>{
+  if(!host.isConnected||!dialog.open)return;
+  try{cleanupDialog=architecturalScene(host,d)}catch{host.textContent='تعذّر تشغيل WebGL على هذا الجهاز.'}
+ }).catch(e=>{if(host.isConnected)host.textContent=e.message});
+}
+function architecturalScene(host,d){
+ const T=window.THREE,m=data.metresPerUnit,H=d.height,levelCount=d.floors.length;
+ const metric=r=>({x:r.x*m,z:r.y*m,w:r.w*m,l:r.h*m});
+ const rect=metric(d.building),upper=metric(d.upper),lot=d.lot.map(([x,y])=>[x*m,y*m]);
+ const [x0,z0,x1,z1]=bBox(lot),span=Math.max(x1-x0,z1-z0);
+ const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'low-power'});
+ renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.7));renderer.shadowMap.enabled=true;
+ renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;
+ host.replaceChildren(renderer.domElement);
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(38,1,.08,2500);
+ const sun=new T.DirectionalLight('#ffecd2',3.6);sun.position.set(-20,32,-24);sun.castShadow=true;
+ const clip=Math.max(16,span*.85);Object.assign(sun.shadow.camera,{left:-clip,right:clip,top:clip,bottom:-clip,near:.5,far:110});
+ sun.shadow.mapSize.set(1024,1024);sun.shadow.normalBias=.018;sun.shadow.bias=-.00018;scene.add(sun);
+ const sky=new T.HemisphereLight('#e2efff','#9a8d70',1.6);scene.add(sky);
+ const bg=new T.Scene();bg.background=new T.Color('#dce8f1');
+ const envFloor=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshBasicMaterial({color:'#b6ac91'}));envFloor.rotation.x=-Math.PI/2;envFloor.position.y=-3;bg.add(envFloor);
+ const pmrem=new T.PMREMGenerator(renderer),env=pmrem.fromScene(bg,.03,.1,180);scene.environment=env.texture;
+ pmrem.dispose();envFloor.geometry.dispose();envFloor.material.dispose();
+ const palettes=[['#ded0b7','#80563e'],['#e4d8c3','#805a48'],['#e0d6c8','#695346'],['#d0bea8','#7e4e33']];
+ const [stone,wood]=palettes[(d.prefs.seed>>>8)%palettes.length];
+ const materials={}, textures=[];
+ function material(id,col,roughness=.8,extra={}){
+  materials[id]=new T.MeshStandardMaterial({color:col,roughness,...extra});return materials[id];
+ }
+ function texture(kind){
+  const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d');
+  let state=d.prefs.seed;const noise=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};
+  const img=ctx.createImageData(256,256);
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+   const i=(y*256+x)*4,joint=kind==='stone'&&(y%52===0||(x+Math.floor(y/52)*84)%147===0);
+   const v=kind==='wood'?208+21*Math.sin(x*.6+1.9*Math.sin(y*.07))+15*noise():joint?177:221+16*noise()+8*Math.sin(x*.045+y*.11);
+   img.data[i]=img.data[i+1]=img.data[i+2]=v;img.data[i+3]=255;
+  }
+  ctx.putImageData(img,0,0);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;textures.push(t);return t;
+ }
+ material('stone',stone,.88,{map:texture('stone')});material('wood',wood,.62,{map:texture('wood')});
+ material('plaster','#f3ede1');material('roof','#d0c7b9');material('metal','#393d3a',.43,{metalness:.52});
+ material('glass','#3d6676',.18,{metalness:.65,envMapIntensity:.92});
+ material('brass','#9b8056',.36,{metalness:.55});material('linen','#e7dfd0');material('bedding','#92a69d');
+ material('tile','#d9cbbc');material('water','#7c9b9b');material('path','#bbafa1');
+ material('soil','#807260');material('lawn','#93a580');material('leaves','#627e57');material('tips','#7e945f');
+ material('trunk','#876744');material('horizon','#c6c4b9');material('light','#f4d493',.6,{emissive:'#ffc174',emissiveIntensity:.35});
+ const groups=[new T.Group(),...d.floors.map(()=>new T.Group()),new T.Group()];
+ groups.forEach(g=>scene.add(g));const roofGroup=groups.at(-1);
+ const geos={box:new T.BoxGeometry(1,1,1),leaf:new T.IcosahedronGeometry(.5,1),pole:new T.CylinderGeometry(.43,.5,1,12)};
+ const batches=new Map(),dummy=new T.Object3D(); let group=groups[0];
+ function part(mat,x,y,z,w,h,l,shape='box',rz=0,ry=0,rx=0){
+  if(Math.min(w,h,l)<=.005)return;
+  const key=group.uuid+shape+mat;
+  if(!batches.has(key))batches.set(key,{group,shape,mat,parts:[]});
+  dummy.position.set(x,y,z);dummy.rotation.set(rx,ry,rz);dummy.scale.set(w,h,l);dummy.updateMatrix();batches.get(key).parts.push(dummy.matrix.clone());
+ }
+ function block(mat,x,z,w,l,y,h){part(mat,x+w/2,y+h/2,z+l/2,w,h,l)}
+ function polygonFloor(){
+  const s=new T.Shape();lot.forEach(([x,z],i)=>i?s.lineTo(x,-z):s.moveTo(x,-z));s.closePath();
+  const g=new T.ShapeGeometry(s);g.rotateX(-Math.PI/2);const mesh=new T.Mesh(g,materials.lawn);mesh.receiveShadow=true;scene.add(mesh);plotSurface=mesh;return g;
+ }
+ let plotSurface;const lotGeom=polygonFloor();block('horizon',-190,-190,380,380,-.14,.11);
+ function olive(x,z,height){
+  part('trunk',x,height*.27,z,.19,height*.55,.17,'pole',.06);
+  for(let i=0;i<8;i++){
+   const a=i*2.399,b=.36+.13*(i%3);
+   part('trunk',x+Math.cos(a)*b*.45,height*.49,z+Math.sin(a)*b*.45,.09,height*.33,.08,'pole',.31*Math.cos(a),0,.31*Math.sin(a));
+   part(i%3===0?'tips':'leaves',x+Math.cos(a)*b,height*(.65+.08*(i%3)),z+Math.sin(a)*b,1.35,height*.41,1.3,'leaf',.12*i,i);
+  }
+ }
+ if(d.yard){const y=metric(d.yard);block('soil',y.x,y.z,y.w,y.l,0,.12);olive(y.x+y.w*.5,y.z+y.l*.5,3.3)}
+ if(d.garage){
+  const g=metric(d.garage);block('path',g.x,g.z,g.w,g.l,.01,.055);
+  for(let i=.58;i<g.l;i+=.62)block('roof',g.x,g.z+i,g.w,.018,.061,.012);
+ }
+ for(let i=0;i<lot.length;i++){
+  const a=lot[i],b=lot[(i+1)%lot.length],len=distance(a,b);
+  part('path',(a[0]+b[0])/2,.065,(a[1]+b[1])/2,len,.13,.1,'box',0,-Math.atan2(b[1]-a[1],b[0]-a[0]));
+ }
+ // Entrance paving stops at the surveyed parcel boundary.
+ const entry=metric(d.floors[0].find(room=>room.type==='hall')),entryX=entry.x+entry.w/2;
+ const stepWidth=Math.min(entry.w,1.3);
+ for(let z=rect.z-.54;z>z0;z-=.53){
+  if(![entryX-stepWidth/2,entryX+stepWidth/2].every(x=>[z,z+.45].every(zz=>inPolygon([x,zz],lot))))break;
+  block('path',entryX-stepWidth/2,z,stepWidth,.45,.012,.045);
+ }
+ // Wall strips are interrupted at each door and window. Sizes below are in metres.
+ function wall(horizontal,at,start,end,base,height,opening,facade){
+  const length=end-start;if(length<=0)return;
+  const thickness=facade?.19:.105,mat=facade?'stone':'plaster';
+  const strip=(material,a,b,y,h,th=thickness,offset=0)=>{
+   if(horizontal)block(material,a,at-th/2+offset,b-a,th,y,h);
+   else block(material,at-th/2+offset,a,th,b-a,y,h);
+  };
+  if(!opening||length<.68){strip(mat,start,end,base,height);return}
+  const door=opening==='door', ow=Math.min(door?.94:Math.max(1.25,length*.55),length*.77);
+  const mid=(start+end)/2,lo=mid-ow/2,hi=mid+ow/2,sill=door?0:.82,head=door?2.16:Math.min(2.58,height-.32);
+  strip(mat,start,lo,base,height);strip(mat,hi,end,base,height);
+  strip(mat,lo,hi,base,sill);strip(mat,lo,hi,base+head,height-head);
+  if(door){
+   if(facade){
+    strip('wood',lo+.035,hi-.035,base+.02,head-.06,.075);
+    for(const side of [lo-.08,hi])strip('wood',side,side+.08,base,head+.08,.25);
+    strip('wood',lo-.08,hi+.08,base+head,.09,.26);
+    strip('brass',hi-.16,hi-.12,base+.87,.47,.12,-.04);
+    for(let y=.27;y<head-.1;y+=.31)strip('metal',lo+.08,hi-.08,base+y,.012,.089);
+   }
+  }else{
+   strip('glass',lo,hi,base+sill,head-sill,.035);
+   for(const x of [lo,mid,hi-.04])strip('metal',x,x+.045,base+sill,head-sill,.105);
+   for(const y of [sill,head-.045])strip('metal',lo,hi,base+y,.055,.105);
+   strip('plaster',lo-.055,hi+.055,base+sill-.065,.07,thickness+.13);
+   strip('stone',lo-.12,hi+.12,base+head+.04,.12,thickness+.31);
+   if(facade&&horizontal)for(const side of [lo-.10,hi+.01])strip('stone',side,side+.09,base+sill,head-sill,.28);
+  }
+ }
+ function furnish(room,y){
+  const {x,z,w,l}=metric(room),cx=x+w/2,cz=z+l/2;
+  if(room.type==='bed'&&w>1.4&&l>1.9){
+   const wide=Math.min(1.54,w-.43),long=Math.min(2,l-.36);
+   part('wood',cx,y+.16,cz,wide,.31,long);part('linen',cx,y+.39,cz,wide,.19,long);
+   part('bedding',cx,y+.50,cz+long*.15,wide,.045,long*.59);
+   part('linen',cx,y+.54,cz-long*.34,wide*.74,.11,long*.17);
+   part('wood',cx,y+.53,cz-long*.5,wide+.08,1.05,.08);
+  }
+  if(room.type==='living'||room.type==='guest'){
+   const sw=Math.min(w*.72,2.35);
+   part('bedding',cx,y+.23,cz,sw,.44,.78);
+   part('linen',cx,y+.57,cz+.32,sw,.53,.19);part('wood',cx,y+.29,cz-.8,sw*.60,.15,.39);
+  }
+  if(room.type==='kitchen'){block('wood',x+.12,z+.12,Math.min(w-.24,2.9),Math.min(.6,l*.32),y,.88);block('linen',x+.09,z+.1,Math.min(w-.18,2.96),Math.min(.64,l*.35),y+.88,.055)}
+  if(room.type==='bath'){part('linen',cx,y+.36,cz,.5,.48,.65,'leaf');block('water',x+.08,z+.08,Math.min(.8,w*.42),Math.min(.85,l*.45),y,.05)}
+ }
+ const interiors=[];
+ d.floors.forEach((rooms,level)=>{
+  group=groups[level+1];const y=.16+level*H,r=level?upper:rect;
+  block('tile',r.x,r.z,r.w,r.l,y-.15,.15);
+  for(const room of rooms){
+   const a=metric(room);const x=a.x,z=a.z,xx=x+a.w,zz=z+a.l;
+   const left=Math.abs(x-r.x)<.01,right=Math.abs(xx-r.x-r.w)<.01;
+   const front=Math.abs(z-r.z)<.01,back=Math.abs(zz-r.z-r.l)<.01;
+   if(front)wall(true,z,x,xx,y,H,room.type==='hall'?'door':'window',true);
+   if(back)wall(true,zz,x,xx,y,H,room.type==='stairs'?null:'window',true);
+   if(left)wall(false,x,z,zz,y,H,room.type==='hall'?null:'window',true);
+   if(right)wall(false,xx,z,zz,y,H,room.type==='hall'?null:'window',true);
+   if(room.type!=='hall'&&room.type!=='stairs'){
+    const boundary=room.door==='right'?xx:x;
+    wall(false,boundary,z,zz,y,H,'door',false);
+    if(!front)wall(true,z,x,xx,y,H,null,false);
+   }
+   if(room.type==='stairs'){
+    const hall=metric(rooms.find(v=>v.type==='hall'));
+    wall(true,z,x,hall.x,y,H,null,false);wall(true,z,hall.x+hall.w,xx,y,H,null,false);
+    const run=Math.min(a.w-.45,4.6),steps=17;
+    if(level===0)for(let i=0;i<steps;i++)block('wood',x+.2+i*run/steps,z+.3,run/steps,Math.min(1.05,a.l-.35),y,(i+1)*H/steps);
+   }
+   furnish(room,y);
+  }
+  // Open the upper floor slab above the stair flight.
+  if(level===1&&d.core){
+   const last=batches.get(group.uuid+'box'+'tile');last.parts.shift();
+   const core=metric(d.core);
+   block('tile',r.x,r.z,r.w,core.z-r.z,y-.15,.15);
+   block('tile',core.x,core.z+Math.min(1.45,core.l),core.w,Math.max(.01,core.l-1.45),y-.15,.15);
+  }
+  interiors.push(group);
+ });
+ group=roofGroup;
+ const top=levelCount===2?upper:rect,yTop=.16+levelCount*H;
+ block('roof',top.x-.035,top.z-.035,top.w+.07,top.l+.07,yTop,.17);
+ for(const z of [top.z,top.z+top.l-.14])block('plaster',top.x,z,top.w,.14,yTop+.16,.32);
+ for(const x of [top.x,top.x+top.w-.14])block('plaster',x,top.z,.14,top.l,yTop+.16,.32);
+ const terrace=levelCount===2?upper.z-rect.z:0;
+ if(terrace>.18){
+  block('tile',rect.x,rect.z,rect.w,terrace,.16+H-.12,.12);
+  for(const x of [rect.x+.09,rect.x+rect.w-.09])block('metal',x,rect.z,.055,terrace,H+1.10,.06);
+  block('metal',rect.x,rect.z,rect.w,.065,H+1.10,.06);
+  for(let x=rect.x+.12;x<rect.x+rect.w;x+=.68)block('metal',x,rect.z,.045,.045,H+.16,.96);
+ }
+ // Keep the shade frame over the front strip of the house footprint.
+ const shadeW=rect.w*(d.prefs.type==='screen'?.42:.66),front=rect.z+.025;
+ const canopyY=levelCount===2?H+.16+Math.min(2.5,H-.4):yTop+.23;
+ block('wood',rect.x,front,shadeW,.16,canopyY,.16);
+ for(let x=rect.x+.055;x<rect.x+shadeW;x+=d.prefs.type==='screen'?.24:.37){
+  block('wood',x,front,.075,Math.max(.39,terrace),canopyY+.15,.11);
+  if(d.prefs.type==='screen')block('wood',x,front,.07,.10,.52,canopyY-.5);
+ }
+ if(d.prefs.type==='liwan'||levelCount===2){
+  for(const x of [rect.x+.08,rect.x+shadeW-.19])block('wood',x,front,.15,.16,levelCount===2?H+.16:.16,levelCount===2?canopyY-H-.16:canopyY-.16);
+ }
+ for(const x of [rect.x+.21,rect.x+rect.w-.26]){block('metal',x,front-.15,.13,.09,1.78,.25);block('light',x+.021,front-.16,.083,.10,1.81,.16)}
+ const meshList=[];
+ for(const batch of batches.values()){
+  const mesh=new T.InstancedMesh(geos[batch.shape],materials[batch.mat],batch.parts.length);
+  batch.parts.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));mesh.castShadow=batch.mat!=='glass'&&batch.mat!=='horizon';mesh.receiveShadow=true;batch.group.add(mesh);meshList.push(mesh);
+ }
+ let night=false,az=-2.53,tilt=.36,radius=Math.max(rect.w,rect.l,levelCount*H)*2.02;
+ const target=new T.Vector3(rect.x+rect.w/2,levelCount*H*.44,rect.z+rect.l/2),pointers=new Map();
+ function draw(){camera.position.set(target.x+Math.sin(az)*Math.cos(tilt)*radius,target.y+Math.sin(tilt)*radius,target.z+Math.cos(az)*Math.cos(tilt)*radius);camera.lookAt(target);renderer.render(scene,camera)}
+ function illuminate(){scene.background=new T.Color(night?'#293545':'#d3e1e5');scene.fog=new T.FogExp2(scene.background,night?.015:.008);
+  sun.intensity=night?.45:2.35;sky.intensity=night?.55:.95;renderer.toneMappingExposure=.92;materials.light.emissiveIntensity=night?3:.3;materials.glass.emissive.set(night?'#d79d5b':'#000000');materials.glass.emissiveIntensity=night?.6:0;draw()}
+ let imported=null,importSize=null,source=null,loadId=0,disposed=false;
+ const select=$('#house-view'),fileInput=$('#house-file'),status=$('#file-model-status');
+ const report=msg=>{status.hidden=!msg;status.textContent=msg};
+ function markFile(){if(!select.querySelector('[value="file"]'))select.add(new Option('مجسم المهندس · GLB','file'))}
+ async function readFileModel(next,save){
+  const ticket=++loadId,loadingView=select.value;
+  report('جارٍ قراءة المجسم…');
+  let mesh;
+  try{
+   const buffer=next instanceof Blob?await next.arrayBuffer():await fetch(next).then(r=>{if(!r.ok)throw Error('تعذّر تحميل ملف المجسم من الموقع.');return r.arrayBuffer()});
+   mesh=await loadHouseMesh(buffer);
+   if(disposed||ticket!==loadId||loadingView!==select.value){releaseHouseMesh(mesh);return}
+   const box=new T.Box3().setFromObject(mesh),size=box.getSize(new T.Vector3());
+   if(box.isEmpty()||!Number.isFinite(size.length())||size.length()<.001){releaseHouseMesh(mesh);throw Error('لم نجد هندسة قابلة للعرض داخل الملف.')}
+   if(imported){scene.remove(imported);releaseHouseMesh(imported)}
+   imported=new T.Group();imported.add(mesh);const center=box.getCenter(new T.Vector3());imported.position.set(-center.x,-box.min.y,-center.z);
+   mesh.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});scene.add(imported);
+   importSize=size;source=next;markFile();select.value='file';view();
+   if(save){
+    sessionModels.set(d.p.id,next);
+    try{await storedHouseModel(d.p.id,next)}catch{if(!disposed)report(status.textContent+' · الملف متاح خلال الجلسة الحالية.')}
+   }
+  }catch(e){
+   if(disposed||ticket!==loadId)return;
+   select.value='outside';view();report('تعذّر فتح المجسم. '+(e.message||'تحقق من ملف GLB.'));
+  }
+ }
+ const configured=config.houseModels?.[d.p.id];
+ if(typeof configured==='string'&&/^models\/[A-Za-z0-9_-]+\.glb$/.test(configured)){source=configured;markFile()}
+ storedHouseModel(d.p.id).then(file=>{if(file&&!disposed&&!loadId){source=file;markFile()}}).catch(()=>{});
+ fileInput.onchange=()=>{const file=fileInput.files[0];if(file)readFileModel(file,true);fileInput.value=''};
+ function zoom(f){const extent=select.value==='file'&&importSize?importSize.length():span;radius=Math.max(extent*.04,Math.min(extent*5,radius*f));draw()}
+ function view(){
+  const file=select.value==='file';
+  if(file&&!imported){if(source)readFileModel(source,false);return}
+  if(imported)imported.visible=file;
+  groups[0].visible=!file;plotSurface.visible=!file;
+  if(file){
+   interiors.forEach(g=>g.visible=false);roofGroup.visible=false;
+   const extent=importSize.length();target.set(0,importSize.y/2,0);tilt=.32;az=-2.53;
+   camera.far=Math.max(2500,extent*10);camera.near=Math.max(.005,Math.min(.08,extent*.001));camera.updateProjectionMatrix();
+   radius=extent*.56/Math.sin(Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,camera.aspect)));
+   report('أبعاد ملف القطعة بالمتر · العرض '+mfmt(importSize.x)+' × العمق '+mfmt(importSize.z)+' × الارتفاع '+mfmt(importSize.y));draw();return;
+  }
+  report('');target.x=rect.x+rect.w/2;target.z=rect.z+rect.l/2;camera.near=.08;camera.far=2500;camera.updateProjectionMatrix();
+  const outside=select.value==='outside',i=Number(select.value)||0;
+  interiors.forEach((g,j)=>g.visible=outside||i===j);roofGroup.visible=outside;
+  target.y=outside?levelCount*H*.44:i*H+1;tilt=outside?.36:1.26;az=-2.53;radius=Math.max(rect.w,rect.l,levelCount*H)*(outside?2.02:2.05);draw();
+ }
+ $('#house-view').onchange=view;$('#house-front').onclick=()=>{$('#house-view').value='outside';view()};
+ $('#model-light').onclick=()=>{night=!night;$('#model-light').textContent=night?'عرض نهاري':'عرض ليلي';illuminate()};
+ $('#model-zoom-in').onclick=()=>zoom(.8);$('#model-zoom-out').onclick=()=>zoom(1.25);
+ const canvas=renderer.domElement;
+ canvas.onpointerdown=e=>{pointers.set(e.pointerId,[e.clientX,e.clientY]);canvas.setPointerCapture(e.pointerId)};
+ canvas.onpointermove=e=>{
+  if(!pointers.has(e.pointerId))return;
+  const old=[...pointers.values()],start=pointers.get(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===2){const next=distance(...pointers.values());if(next>3)zoom(distance(...old)/next);return}
+  az-=(e.clientX-start[0])*.009;tilt=Math.min(1.54,Math.max(.04,tilt+(e.clientY-start[1])*.009));draw();
+ };
+ canvas.onpointerup=canvas.onpointercancel=e=>pointers.delete(e.pointerId);canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY>0?1.12:.89)};
+ host.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','+','-'].includes(e.key))return;e.preventDefault();if(e.key==='ArrowLeft')az-=.13;if(e.key==='ArrowRight')az+=.13;if(e.key==='+')zoom(.8);if(e.key==='-')zoom(1.25);draw()};
+ const resize=()=>{const w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();draw()};
+ const ro=new ResizeObserver(resize);ro.observe(host);resize();illuminate();
+ return ()=>{disposed=true;releaseHouseMesh(imported);ro.disconnect();meshList.forEach(mesh=>mesh.dispose());Object.values(materials).forEach(mat=>mat.dispose());Object.values(geos).forEach(g=>g.dispose());textures.forEach(t=>t.dispose());sun.shadow.dispose();lotGeom.dispose();env.dispose();renderer.dispose();renderer.forceContextLoss()};
 }
 
 const actions={

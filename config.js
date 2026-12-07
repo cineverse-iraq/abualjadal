@@ -1,6 +1,8 @@
 window.ABU_JADAYEL_CONFIG = {
+  assistantEndpoint: "",
+  houseModels: {},
   googleMapsKey: "",
-  publicSiteUrl: "",
+  publicSiteUrl: "https://cineverse-iraq.github.io/abualjadal/",
   controlPoints: [],
   center: null,
   stadium: null,

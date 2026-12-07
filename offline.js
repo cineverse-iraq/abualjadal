@@ -1,4 +1,4 @@
-const cacheName = 'abu-al-jadayel-2026-12-06-v2';
+const cacheName = 'abu-al-jadayel-2026-12-06-houses-v4';
 const files = [
   './index.html',
   './config.js',
@@ -7,6 +7,7 @@ const files = [
   './plan-original.pdf',
   './README.txt',
   './vendor/three.min.js',
+  './vendor/gltf-loader.js',
   './vendor/qrcode.js',
   './vendor/Qw3CZRtWPQCuHme67tEYUIx3Kh0PHR9N6Ys43PWrfQ.woff2',
   './vendor/Qw3CZRtWPQCuHme67tEYUIx3Kh0PHR9N6Ys93PU.woff2',
@@ -35,7 +36,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   const pathname = new URL(request.url).pathname;
-  if (pathname.endsWith('.zip')) return;
+  if (pathname.includes('/api/') || pathname.endsWith('.zip')) return;
   event.respondWith(fetch(request).then(response => {
     if (response.ok) {
       const copy = response.clone();
