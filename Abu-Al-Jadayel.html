@@ -180,6 +180,12 @@ dialog{width:min(680px,calc(100% - 24px));max-height:min(90vh,900px);border:1px 
 .house-summary{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:7px;padding:10px 14px;border-inline-start:3px solid var(--green);border-radius:8px;background:var(--wash);margin-block:7px}.house-summary span,#save-status{font-size:12px;color:var(--sub)}.gps-detail a{text-decoration:underline;color:var(--green)}#ai-state:empty{display:none}#design-form .fields{margin-bottom:5px}
 
 #house-file{position:absolute;width:1px;height:1px;min-width:0;min-height:0;padding:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.model-toolbar label[for="house-file"]:has(+input:focus-visible){outline:2px solid currentColor}
+
+#street-map{position:absolute;inset:0;background:var(--panel)}
+#street-map iframe{width:100%;height:100%;border:0}
+.street-tools{position:absolute;inset:auto 12px 30px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:var(--panel);border-radius:10px;box-shadow:var(--shadow)}
+.street-tools p{flex-basis:100%;margin:0;font-size:.8rem}
+.message{white-space:pre-line}
 </style>
 <!-- Third-party licences
 The MIT License
@@ -342,7 +348,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <div class="map-frame">
    <svg id="plan" xmlns="http://www.w3.org/2000/svg" aria-label="خريطة مخطط أبو الجدايل"><defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 H 0 V 24" fill="none" stroke="var(--grid)" stroke-width=".55"/></pattern></defs><g id="sheet"></g></svg>
    <div id="google" hidden></div>
-   <div class="map-top"><div class="map-tabs"><button class="active" data-map="plan">المخطط</button><button data-map="roadmap"><i data-icon="globe"></i> Google</button><button data-map="satellite">القمر الصناعي</button><button data-map="overlay">التراكب</button><button data-map="terrain">التضاريس</button></div><button class="icon-btn map-layers" data-act="layers" aria-label="طبقات الرسم وأدوات القياس" data-icon="layers"></button></div>
+   <div id="street-map" hidden>
+    <iframe id="street-iframe" title="خريطة شوارع OpenStreetMap" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <div class="street-tools">
+     <button class="soft" type="button" data-act="locate">أظهر موقعي</button>
+     <a id="street-google" class="soft" target="_blank" rel="noopener" hidden>افتح موقعي في خرائط Google</a>
+     <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+     <p id="street-status"></p>
+    </div>
+   </div>
+   <div class="map-top"><div class="map-tabs"><button class="active" data-map="plan">المخطط</button><button data-map="street">خريطة الشوارع</button><button data-map="roadmap"><i data-icon="globe"></i> Google</button><button data-map="satellite">القمر الصناعي</button><button data-map="overlay">التراكب</button><button data-map="terrain">التضاريس</button></div><button class="icon-btn map-layers" data-act="layers" aria-label="طبقات الرسم وأدوات القياس" data-icon="layers"></button></div>
    <div id="map-notice" class="map-notice" hidden></div>
    <div class="map-buttons">
     <button data-act="zoom-in" aria-label="تكبير" data-icon="plus"></button><button data-act="zoom-out" aria-label="تصغير" data-icon="minus"></button><button data-act="reset" aria-label="عرض كامل المخطط" data-icon="fit"></button><button data-act="locate" aria-label="موقعي على الخريطة" data-icon="locate"></button>
@@ -7883,11 +7898,38 @@ function getMaps(){
  });
  return mapsPromise;
 }
-async function showMap(mode){
+function drawStreetMap(gps=null){
+ const center=gps||configCenter||{lat:33.3152,lng:44.3661};
+ const span=gps?Math.max(.007,Math.min(.025,gps.accuracy/4000)):.12;
+ const lat=Math.max(-85,Math.min(85,center.lat));
+ const url=new URL('https://www.openstreetmap.org/export/embed.html');
+ url.searchParams.set('bbox',[Math.max(-180,center.lng-span),Math.max(-85,lat-span*.65),Math.min(180,center.lng+span),Math.min(85,lat+span*.65)].join(','));
+ url.searchParams.set('layer','mapnik');
+ const google=$('#street-google');
+ if(gps){
+  url.searchParams.set('marker',gps.lat+','+gps.lng);
+  google.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(gps.lat+','+gps.lng);
+ }
+ google.hidden=!gps;
+ const frame=$('#street-iframe');
+ if(frame.src!==url.href)frame.src=url.href;
+ $('#street-status').textContent=gps?'موقعك التقريبي · دقة '+mfmt(gps.accuracy):
+  (configCenter?'منطقة المشروع':'عرض عام لبغداد')+' · عند الضغط على «أظهر موقعي»، يُرسل الموقع إلى OpenStreetMap لعرضه.';
+}
+
+if(!config.googleMapsKey)for(const tab of $$('[data-map]:not([data-map=plan]):not([data-map=street])'))tab.hidden=true;
+async function showMap(mode,gps=null){
  googleMode=mode;
  $$('.map-tabs button').forEach(x=>{x.classList.toggle('active',x.dataset.map===mode);x.setAttribute('aria-pressed',String(x.dataset.map===mode))});
  mapNotice('');
  $('#scale').hidden=mode!=='plan';$('.legend').hidden=mode!=='plan'&&mode!=='overlay';
+ $('#street-map').hidden=mode!=='street';
+ $('.map-buttons').hidden=mode==='street';
+ if(mode==='street'){
+  if(measure){measure=null;renderMeasure()}
+  $('#layers').hidden=true;gEl.hidden=true;svg.setAttribute('hidden','');
+  drawStreetMap(gps);return;
+ }
  if(mode==='plan'){gEl.hidden=true;svg.removeAttribute('hidden');drawView();return}
  if(measure){measure=null;renderMeasure()}
  if(mode==='overlay'&&!geography){
@@ -7968,8 +8010,13 @@ function startGps(temporary=false){
    const dest=p&&approvedAccess(p.id);
    detail.innerHTML=gpsMarkup(dest);
   }
-  if(googleMap){drawGps(window.google.maps);if(temporary){if(gEl.hidden)showMap('roadmap');googleMap.panTo(currentGps);googleMap.setZoom(17)}}
-  else if(temporary){if(config.googleMapsKey)showMap('roadmap');else report(`تم تحديد موقعك بدقة ${mfmt(c.accuracy)}. يلزم مفتاح Google لعرضه على الخريطة.`)}
+  if(googleMap)drawGps(window.google.maps);
+  if(temporary&&(googleMode==='street'||!config.googleMapsKey)){
+   showMap('street',currentGps);
+  }else if(temporary){
+   if(gEl.hidden)showMap('roadmap');
+   if(googleMap){googleMap.panTo(currentGps);googleMap.setZoom(17)}
+  }
  };
  const failure=e=>{if(e.code===1)stopGps();report(e.code===1?'لم يُمنح إذن الموقع. يمكنك السماح به من إعدادات المتصفح.':e.code===3?'انتهت مهلة تحديد الموقع. جرّب مجدداً في مكان مكشوف.':'تعذّر تحديد الموقع الآن.')};
  const options={enableHighAccuracy:true,timeout:14000,maximumAge:2500};
@@ -8201,7 +8248,56 @@ function openCompare() {
  }
  $('#compare-a').onchange=compare;$('#compare-b').onchange=compare;compare();
 }
+function localAnswer(question, selected){
+ const q=normal(question).replace(/[أإآ]/g,'ا').replace(/[\u064b-\u065f\u0670]/g,'');
+ const refs=[...q.matchAll(/(?<![\p{L}\d])\d{1,4}(?:\s*[-–—]\s*[abاب]|[ab]|\s+[ab](?![\p{L}]))?(?![\p{L}\d])/gu)];
+ const parcels=[...new Set(refs.flatMap(m=>findPlots(m[0].replace(/\s/g,''))))].slice(0,6);
+ if(refs.length&&!parcels.length)return 'ما لكيت رقم القطعة بالمخطط. جرّب كتابة الرقم مثل 150-A.';
+ if(!parcels.length&&selected)parcels.push(selected);
+ const topic=/مساح|عرض|واجه|عمق|ابعاد|مدرس|حديق|مرفق|خدما|تصم|غرف|طابق|مداخل|مدخل|موقع|طريق|مسار|وين|وصول|معلوم|تفاصيل|قارن|مقارن/;
+ if(/سعر|اسعار|سوق|ملك[يية]|مالك|بيع|شراء|طابو|قانون|ترخيص|اشتراط|اخبار|موعد|انجاز/.test(q))
+  return 'بيانات الدليل ما بيها أسعار أو معلومات ملكية أو مواعيد تنفيذ مؤكدة. تگدر تسألني عن المساحة والواجهات وأقرب المرافق بالمخطط.';
+ if(!refs.length&&!topic.test(q))return 'اسألني مثل «شنو مساحة 150-A؟» أو «أقرب مدرسة لقطعة 150-B؟». أقدر أعرض أبعاد المخطط، أقرب المرافق، والتصميم التصوري.';
+ if(!parcels.length)return 'اكتب رقم القطعة مثل 150-A، أو اختارها من المخطط أولاً.';
+ return parcels.map(p=>{
+  const overview='القطعة '+p.id;
+  if(/موقع|طريق|مسار|وين|وصول|مدخل/.test(q)){
+   const access=approvedAccess(p.id);
+   return overview+' · '+(access?'نقطة دخول مؤكدة: '+access.lat+', '+access.lng+'. افتح «ودّيني لقطعتي».':'ماكو مدخل مؤكد للقطعة. مكانها متاح على المخطط.');
+  }
+  if(/تصم|غرف|طابق/.test(q)){
+   const d=houseFor(p);
+   return overview+' · '+(d?'التصميم التصوري: '+houseTypes[d.prefs.type]+'، عدد الطوابق '+d.floors.length+'، غرف النوم '+d.prefs.beds+'، الحمامات '+d.prefs.baths+'. تگدر تعدّله من «صمّم منزلك».':'ماكو تصميم متاح لهاي الحدود.');
+  }
+  if(/مدرس|حديق|مرفق|خدما/.test(q)){
+   const kind=/مدرس/.test(q)?'school':/حديق/.test(q)?'garden':'all';
+   const near=nearestFacility(p,kind);
+   return overview+' · '+(near?('الأقرب حسب المخطط: '+near.f.name+'، على بعد '+mfmt(near.d)+' بخط مستقيم تقريباً.'):'المسافة غير متوفرة بالمخطط.');
+  }
+  const widths=p.widths?.length?p.widths.map(mfmt).join('، '):notAvailable;
+  return overview+' · المساحة '+afmt(p.area)+'، طول الواجهة '+mfmt(frontLength(p))+'، العمق '+mfmt(p.depth)+'، عرض الشارع '+widths+
+   (p.pair?'، مساحة الجزء المشترك المطبوعة '+afmt(p.pair):'')+'. القياسات من المخطط.';
+ }).join('\n\n');
+}
 function openAssistant(){
+ if(config.assistantEndpoint&&location.protocol!=='file:'){openRemoteAssistant();return}
+ const parcel=active&&!isFacility(active)?active:parcelMap.get(saved);
+ openDialog('مساعد أبو الجدايل',`<p class="note">يجيب من بيانات المخطط على جهازك. ${parcel?'القطعة المحددة '+parcel.id:''}</p>
+ <div class="chat-log" id="chat-log" aria-live="polite"></div>
+ <form id="chat-form" class="chat-form"><input id="chat-input" aria-label="سؤالك" maxlength="1000" required placeholder="مثال: مساحة 150-A أو أقرب مدرسة"><button class="primary">إرسال</button></form>`);
+ const log=$('#chat-log'),input=$('#chat-input');
+ $('#chat-form').onsubmit=e=>{
+  e.preventDefault();
+  const question=input.value.trim();
+  if(!question)return;
+  for(const [content,style] of [[question,'message user'],[localAnswer(question,parcel),'message']]){
+   const item=document.createElement('div');
+   item.className=style;item.textContent=content;log.append(item);
+  }
+  input.value='';log.scrollTop=log.scrollHeight;input.focus();
+ };
+}
+function openRemoteAssistant(){
  const parcel=active&&!isFacility(active)?active:parcelMap.get(saved);
  openDialog('مساعد أبو الجدايل',`<p class="note">ترسل أسئلتك وأرقام القطع المختارة إلى خدمة الذكاء الاصطناعي. ${parcel?'القطعة المحددة '+parcel.id:''}</p>
  <div class="chat-log" id="chat-log" aria-live="polite"></div><p class="notice" id="ai-state">جارٍ التحقق من اتصال الخادم…</p>
