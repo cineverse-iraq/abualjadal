@@ -777,7 +777,7 @@ function drawGps(maps){
 $('#opacity').addEventListener('input',()=>{if(googleMode==='overlay'&&googleMap&&geography)drawOverlay(window.google.maps)});
 function googleLink(dest,mode){
  const url=new URL('https://www.google.com/maps/dir/');url.searchParams.set('api','1');
- url.searchParams.set('destination',dest.lat+','+dest.lng);url.searchParams.set('travelmode',mode.toLowerCase());return url.href;
+ url.searchParams.set('destination',dest.lat+','+dest.lng);url.searchParams.set('travelmode',mode.toLowerCase());url.searchParams.set('dir_action','navigate');return url.href;
 }
 function clearRoute(){for(const r of routeLines)r.setMap(null);routeLines=[]}
 let navWatch=null;
@@ -792,21 +792,30 @@ function gpsMarkup(dest){
  const locLink='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lng);
  return `<bdi>${lat.toFixed(6)}, ${lng.toFixed(6)}</bdi> · <a href="${locLink}" target="_blank" rel="noopener">افتح موقعي بخرائط Google</a><br><span class="gps-dot"></span> دقة الموقع ${mfmt(accuracy)}${accuracy>40?' · الإشارة ضعيفة':''}${dest?` · المسافة المباشرة إلى نقطة الوصول ${mfmt(haversine(currentGps,dest))}`:''}`;
 }
+// Same approximate affine fit as the satellite overlay. Never used as a confirmed entrance.
+function approximateParcelCenter(parcel){
+ if(!parcel?.p?.length)return null;
+ const count=parcel.p.length;
+ const [x,y]=parcel.p.reduce(([sumX,sumY],[px,py])=>[sumX+px/count,sumY+py/count],[0,0]);
+ return {lat:33.44233126325+0.00000173198*x-0.00000737551*y,lng:44.28078038093+0.00000820530*x-0.00000015308*y};
+}
 function openNavigation(){
  const item=active&&!isFacility(active)?active:parcelMap.get(saved);
  const access=item&&approvedAccess(item.id);
  const modes=access?.modes.filter(mode=>mode==='DRIVING'||mode==='WALKING')||[];
- const note=!item?'ابحث برقم قطعتك حتى تظهر لك على المخطط.':!modes.length?
-  'تگدر تشوف مكان القطعة التقريبي على القمر الصناعي. الاتجاهات إلها تحتاج إحداثيات مدخل مؤكّد، وهي غير متوفرة لهاي القطعة.':
-  'اختَر طريقة التنقل وافتح الاتجاهات إلى المدخل المؤكّد.';
+ const estimate=modes.length?null:approximateParcelCenter(item);
+ const note=!item?'ابحث برقم قطعتك حتى نحدد الوجهة.':estimate?
+  'الوجهة قرب مركز القطعة التقريبي. ممكن تختلف بحوالي ٣٢ متر أو أكثر، وخرائط Google تختار أقرب طريق مسجّل.':
+  modes.length?'اختَر طريقة التنقل وافتح الاتجاهات إلى المدخل المؤكّد.':'ماكو وجهة متاحة لهاي القطعة.';
+ const approximateLink=estimate?googleLink(estimate,'DRIVING'):null;
  openDialog('ودّيني لقطعتي',`
  ${item?`<p><strong>${plotName(item)}</strong></p>`:''}<p class="notice">${note}</p>
+ ${approximateLink?`<div class="field-actions"><a class="primary" id="approximate-nav" target="_blank" rel="noopener" href="${approximateLink}">افتح طريق تقريبي لقطعتي بخرائط Google</a></div>`:''}
  <div class="field-actions">${item?
-  action('أظهر قطعتي بالقمر الصناعي','nav-satellite','globe','primary')+action('أظهر قطعتي على المخطط','nav-plot','map','soft'):
+  action('أظهر قطعتي بالقمر الصناعي','nav-satellite','globe','soft')+action('أظهر قطعتي على المخطط','nav-plot','map','soft'):
   action('ابحث عن رقم القطعة','focus-search','search','primary')}</div>
- ${modes.length?`<div class="model-toolbar"><label for="travel">طريقة التنقل</label><select id="travel">${modes.map(m=>`<option value="${m}">${m==='WALKING'?'مشياً':'بالسيارة'}</option>`).join('')}</select>${config.googleMapsKey?action('اعرض المسار','route','navigate','soft'):''}<a class="soft" id="external-nav" target="_blank" rel="noopener" href="${googleLink(access,modes[0])}">افتح الاتجاهات بخرائط Google</a></div>`:''}
- <div class="gps-detail" id="gps-detail">${currentGps?gpsMarkup(access):'اعرض موقع هاتفك ودقة GPS بعد إذن المتصفح.'}</div>
- ${action('تحديد موقعي ومتابعته','start-gps','locate','soft')}
+ ${modes.length?`<div class="model-toolbar"><label for="travel">طريقة التنقل</label><select id="travel">${modes.map(m=>`<option value="${m}">${m==='WALKING'?'مشياً':'بالسيارة'}</option>`).join('')}</select>${config.googleMapsKey?action('اعرض المسار','route','navigate','soft'):''}<a class="primary" id="external-nav" target="_blank" rel="noopener" href="${googleLink(access,modes[0])}">افتح الاتجاهات بخرائط Google</a></div>`:''}
+ ${modes.length&&config.googleMapsKey?`<div class="gps-detail" id="gps-detail">${currentGps?gpsMarkup(access):'لعرض المسار داخل الدليل، اسمح بتحديد موقعك.'}</div>${action('تحديد موقعي ومتابعته','start-gps','locate','soft')}`:''}
  <p id="route-status" class="note"></p>`);
  for(const [name,mode] of [['nav-plot','plan'],['nav-satellite','satellite-preview']]){
   const button=dialog.querySelector(`[data-act=${name}]`);
