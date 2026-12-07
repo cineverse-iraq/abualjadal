@@ -1,4 +1,4 @@
-const cacheName = 'abu-al-jadayel-2026-12-06-satellite-v8';
+const cacheName = 'abu-al-jadayel-2026-12-06-satellite-v9';
 const files = [
   './index.html',
   './config.js',

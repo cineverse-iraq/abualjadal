@@ -37,6 +37,10 @@ function show(id){
  if(!shape){status.textContent='لم يظهر الرقم. جرّب كتابته مثل 150-A.';return}
  chosen?.classList.remove('chosen');chosen=shape;shape.classList.add('chosen');layer.append(shape);
  status.textContent='القطعة '+id+' · مركز تقريبي: '+centers.get(id);
+ if(document.documentElement.hasAttribute('data-embedded')){
+  const box=shape.getBoundingClientRect();
+  if(box.bottom>window.innerHeight||box.top<0)window.scrollBy(0,box.top+box.height/2-window.innerHeight/2);
+ }
 }
 for(const [id,coords] of JSON.parse(document.querySelector('#data').textContent)){
  const shape=document.createElementNS('http://www.w3.org/2000/svg','polygon');
