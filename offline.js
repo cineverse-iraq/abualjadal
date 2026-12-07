@@ -1,4 +1,4 @@
-const cacheName = 'abu-al-jadayel-2026-12-06-cardfree-v5';
+const cacheName = 'abu-al-jadayel-2026-12-06-navigation-v6';
 const files = [
   './index.html',
   './config.js',

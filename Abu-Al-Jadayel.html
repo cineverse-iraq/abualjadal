@@ -7856,7 +7856,7 @@ function calibrate(points){
 const geography=calibrate(config.controlPoints);
 function approvedAccess(id,mode=null){
  const p=config.access?.[id];
- return geography&&validGeo(p)&&p.confirmed===true&&p.source&&Array.isArray(p.modes)&&(!mode||p.modes.includes(mode))?p:null;
+ return validGeo(p)&&p.confirmed===true&&p.source&&Array.isArray(p.modes)&&(!mode||p.modes.includes(mode))?p:null;
 }
 function confirmedDistance(p,list){
  const points=Array.isArray(list)?list.filter(x=>validGeo(x)&&x.confirmed===true&&x.source):[];
@@ -7986,16 +7986,22 @@ function gpsMarkup(dest){
 function openNavigation(){
  const item=active&&!isFacility(active)?active:parcelMap.get(saved);
  const access=item&&approvedAccess(item.id);
- const options=access?.modes.filter(mode=>mode==='DRIVING'||mode==='WALKING')||[];
- const note=!item?'اختر قطعة عبر البحث أو المخطط لتحديد الوجهة.':!geography?'يلزم إسناد المخطط جغرافياً بنقاط مساحية مؤكدة لربط القطعة بالموقع الحقيقي.':!access?'لا تتوفر نقطة وصول مؤكدة لهذه القطعة في إعدادات المسح.':'يعتمد المسار على الطرق المتاحة في خرائط Google ونقطة الوصول المعتمدة.';
- openDialog('ودّيني لقطعتي',`<p><strong>${plotName(item)}</strong></p><p class="notice">${note}</p>
- ${!item?action('اختيار قطعة','focus-search','search','primary'):''}
- <div class="gps-detail" id="gps-detail">${currentGps?gpsMarkup(access):'يمكنك تحديد موقعك بإذن المتصفح. يُستخدم الموقع أثناء هذه الجلسة.'}</div>
+ const modes=access?.modes.filter(mode=>mode==='DRIVING'||mode==='WALKING')||[];
+ const note=!item?'ابحث برقم قطعتك حتى تظهر لك على المخطط.':!modes.length?
+  'تگدر تشوف القطعة على المخطط. الملاحة إلها تحتاج إحداثيات مدخل مؤكّد، وهي غير متوفرة لهاي القطعة.':
+  'اختَر طريقة التنقل وافتح الاتجاهات إلى المدخل المؤكّد.';
+ openDialog('ودّيني لقطعتي',`
+ ${item?`<p><strong>${plotName(item)}</strong></p>`:''}<p class="notice">${note}</p>
+ <div class="field-actions">${item?action('أظهر قطعتي على المخطط','nav-plot','map','primary'):action('ابحث عن رقم القطعة','focus-search','search','primary')}</div>
+ ${modes.length?`<div class="model-toolbar"><label for="travel">طريقة التنقل</label><select id="travel">${modes.map(m=>`<option value="${m}">${m==='WALKING'?'مشياً':'بالسيارة'}</option>`).join('')}</select>${config.googleMapsKey?action('اعرض المسار','route','navigate','soft'):''}<a class="soft" id="external-nav" target="_blank" rel="noopener" href="${googleLink(access,modes[0])}">افتح الاتجاهات بخرائط Google</a></div>`:''}
+ <div class="gps-detail" id="gps-detail">${currentGps?gpsMarkup(access):'اعرض موقع هاتفك ودقة GPS بعد إذن المتصفح.'}</div>
  ${action('تحديد موقعي ومتابعته','start-gps','locate','soft')}
- ${options.length?`<div class="model-toolbar"><label for="travel">طريقة التنقل</label><select id="travel">${options.map(m=>`<option value="${m}">${m==='WALKING'?'مشياً':'بالسيارة'}</option>`).join('')}</select>${action('اعرض المسار','route','navigate','primary')}<a class="soft" id="external-nav" target="_blank" rel="noopener" href="${googleLink(access,options[0])}">فتح Google Maps</a></div>`:''}
- <p id="route-status" class="note">الشوارع المرسومة في المخطط قد تكون مستقبلية.</p>`);
- if(options.length)$('#travel').addEventListener('change',()=>{$('#external-nav').href=googleLink(access,$('#travel').value);clearRoute();routeToken++});
- if(access&&navWatch===null&&currentGps===null)startGps();
+ <p id="route-status" class="note"></p>`);
+ const showPlot=dialog.querySelector('[data-act=nav-plot]');
+ if(showPlot)showPlot.onclick=()=>{
+  closeDialog();showMap('plan');select(item,{scroll:true});
+ };
+ if(modes.length)$('#travel').addEventListener('change',()=>{$('#external-nav').href=googleLink(access,$('#travel').value);clearRoute();routeToken++});
 }
 function startGps(temporary=false){
  const report=message=>{const detail=$('#gps-detail');if(dialog.open&&detail)detail.textContent=message;else mapNotice(message)};
