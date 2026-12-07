@@ -181,6 +181,7 @@ dialog{width:min(680px,calc(100% - 24px));max-height:min(90vh,900px);border:1px 
 
 #house-file{position:absolute;width:1px;height:1px;min-width:0;min-height:0;padding:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.model-toolbar label[for="house-file"]:has(+input:focus-visible){outline:2px solid currentColor}
 
+#satellite-preview{position:absolute;inset:62px 0 0;width:100%;height:calc(100% - 62px);border:0;background:var(--panel)}
 #street-map{position:absolute;inset:0;background:var(--panel)}
 #street-map iframe{width:100%;height:100%;border:0}
 .street-tools{position:absolute;inset:auto 12px 30px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:var(--panel);border-radius:10px;box-shadow:var(--shadow)}
@@ -201,7 +202,7 @@ dialog{width:min(680px,calc(100% - 24px));max-height:min(90vh,900px);border:1px 
   <div class="location"><i data-icon="pin"></i> بغداد، منطقة أبو الجدايل</div>
   <h1 id="hero-title">أرضك، مستقبلك،<br><em>ووجهتك القادمة.</em></h1>
   <p>اكتشف قطعتك السكنية، وتعرف على تفاصيلها، واستكشف مستقبل منطقتك من مكان واحد.</p>
-  <div class="hero-actions"><button class="primary" data-act="focus-search"><i data-icon="search"></i> ابحث عن قطعتي</button><a class="soft" href="#map-section"><i data-icon="map"></i> استكشف المخطط</a><a class="soft" href="https://cineverse-iraq.github.io/abualjadal/satellite.html">القمر الصناعي</a></div>
+  <div class="hero-actions"><button class="primary" data-act="focus-search"><i data-icon="search"></i> ابحث عن قطعتي</button><a class="soft" href="#map-section"><i data-icon="map"></i> استكشف المخطط</a><button class="soft" type="button" data-act="satellite-preview">القمر الصناعي</button></div>
  </div>
  <figure class="hero-art">
   <img src="./hero.webp" alt="تصور معماري لشارع سكني مع منازل حجرية ونخيل" fetchpriority="high">
@@ -230,6 +231,7 @@ dialog{width:min(680px,calc(100% - 24px));max-height:min(90vh,900px);border:1px 
   <div class="map-frame">
    <svg id="plan" xmlns="http://www.w3.org/2000/svg" aria-label="خريطة مخطط أبو الجدايل"><defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 H 0 V 24" fill="none" stroke="var(--grid)" stroke-width=".55"/></pattern></defs><g id="sheet"></g></svg>
    <div id="google" hidden></div>
+   <iframe id="satellite-preview" title="صورة القمر الصناعي وحدود القطع التقديرية" hidden></iframe>
    <div id="street-map" hidden>
     <iframe id="street-iframe" title="خريطة شوارع OpenStreetMap" referrerpolicy="strict-origin-when-cross-origin"></iframe>
     <div class="street-tools">
@@ -239,7 +241,7 @@ dialog{width:min(680px,calc(100% - 24px));max-height:min(90vh,900px);border:1px 
      <p id="street-status"></p>
     </div>
    </div>
-   <div class="map-top"><div class="map-tabs"><button class="active" data-map="plan">المخطط</button><button data-map="street">خريطة الشوارع</button><button data-map="roadmap"><i data-icon="globe"></i> Google</button><button data-map="satellite">القمر الصناعي</button><button data-map="overlay">التراكب</button><button data-map="terrain">التضاريس</button></div><button class="icon-btn map-layers" data-act="layers" aria-label="طبقات الرسم وأدوات القياس" data-icon="layers"></button></div>
+   <div class="map-top"><div class="map-tabs"><button class="active" data-map="plan">المخطط</button><button data-map="street">خريطة الشوارع</button><button data-map="satellite-preview">القمر الصناعي</button><button data-map="roadmap"><i data-icon="globe"></i> Google</button><button data-map="satellite">القمر الصناعي</button><button data-map="overlay">التراكب</button><button data-map="terrain">التضاريس</button></div><button class="icon-btn map-layers" data-act="layers" aria-label="طبقات الرسم وأدوات القياس" data-icon="layers"></button></div>
    <div id="map-notice" class="map-notice" hidden></div>
    <div class="map-buttons">
     <button data-act="zoom-in" aria-label="تكبير" data-icon="plus"></button><button data-act="zoom-out" aria-label="تصغير" data-icon="minus"></button><button data-act="reset" aria-label="عرض كامل المخطط" data-icon="fit"></button><button data-act="locate" aria-label="موقعي على الخريطة" data-icon="locate"></button>
@@ -499,7 +501,8 @@ function select(p, options={}){
  active=p;
  emphasize();
  if(options.pan!==false){
-  if(googleMode!=='plan'&&!geography)showMap('plan');
+  if(googleMode==='satellite-preview')showMap('satellite-preview');
+  else if(googleMode!=='plan'&&!geography)showMap('plan');
   view={x:p.at[0],y:p.at[1],span:isFacility(p)?Math.max(122,p.p?Math.max(...p.p.map(q=>distance(q,p.at)))*3.2:0):112};
   drawView();
   if(googleMode!=='plan'&&googleMap&&geography)googleMap.panTo(geography.point(p.at));
@@ -709,14 +712,28 @@ function drawStreetMap(gps=null){
   (configCenter?'منطقة المشروع':'عرض عام لبغداد')+' · عند الضغط على «أظهر موقعي»، يُرسل الموقع إلى OpenStreetMap لعرضه.';
 }
 
-if(!config.googleMapsKey)for(const tab of $$('[data-map]:not([data-map=plan]):not([data-map=street])'))tab.hidden=true;
+if(!config.googleMapsKey)for(const tab of $$('[data-map]:not([data-map=plan]):not([data-map=street]):not([data-map=satellite-preview])'))tab.hidden=true;
 async function showMap(mode,gps=null){
  googleMode=mode;
  $$('.map-tabs button').forEach(x=>{x.classList.toggle('active',x.dataset.map===mode);x.setAttribute('aria-pressed',String(x.dataset.map===mode))});
  mapNotice('');
  $('#scale').hidden=mode!=='plan';$('.legend').hidden=mode!=='plan'&&mode!=='overlay';
  $('#street-map').hidden=mode!=='street';
- $('.map-buttons').hidden=mode==='street';
+ const preview=mode==='satellite-preview';
+ const frame=$('#satellite-preview');
+ frame.hidden=!preview;
+ $('.map-buttons').hidden=mode==='street'||preview;
+ $('.map-layers').hidden=preview;
+ if(preview){
+  if(measure){measure=null;renderMeasure()}
+  $('#layers').hidden=true;gEl.hidden=true;svg.setAttribute('hidden','');
+  const base=location.protocol==='file:'?'https://cineverse-iraq.github.io/abualjadal/':location.href;
+  const page=new URL('./satellite.html',base);
+  page.searchParams.set('embed','1');
+  if(active&&!isFacility(active))page.hash='piece='+active.id;
+  if(frame.src!==page.href)frame.src=page.href;
+  return;
+ }
  if(mode==='street'){
   if(measure){measure=null;renderMeasure()}
   $('#layers').hidden=true;gEl.hidden=true;svg.setAttribute('hidden','');
@@ -1774,6 +1791,7 @@ const actions={
  'zoom-out':()=>googleMode!=='plan'&&googleMap&&!gEl.hidden?googleMap.setZoom((googleMap.getZoom()||16)-1):zoom(1.25),
  reset:()=>{showMap('plan');resetView();measure=null;renderMeasure()},
  locate:()=>startGps(true),
+ 'satellite-preview':()=>{section('map-section');showMap('satellite-preview')},
  saved:()=>{const p=parcelMap.get(saved);if(p)select(p,{scroll:true});else{notify('اختر قطعة واضغط «حفظ القطعة» لإضافتها هنا.');actions['focus-search']()}},
  save:()=>{
   if(!active||isFacility(active))return;
